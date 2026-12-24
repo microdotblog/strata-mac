@@ -1,0 +1,592 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		049D0A2E8393CED51B679173 /* FMResultSet.m in Sources */ = {isa = PBXBuildFile; fileRef = 877CB35EFCB69AE8C6A0DEB0 /* FMResultSet.m */; };
+		14A7FC527A725EE8D93212C2 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 4BEE10900778188077126315 /* libsqlite3.tbd */; };
+		16F80C7662E65EE476417772 /* MBNotesFolder.m in Sources */ = {isa = PBXBuildFile; fileRef = 9099DA55B32732482C932B91 /* MBNotesFolder.m */; };
+		378ADA4387A22C2A6529BA91 /* FMDatabasePool.m in Sources */ = {isa = PBXBuildFile; fileRef = C85388F54FCD6A3D70C3781B /* FMDatabasePool.m */; };
+		3AC1F78657E113896B754FFF /* MBNotesTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */; };
+		3EBCACC4FD1EE1B07AAD3CD4 /* MBNote.m in Sources */ = {isa = PBXBuildFile; fileRef = 7A53AE91EC2D20DC35973101 /* MBNote.m */; };
+		449F0E326706824F1AE58724 /* MBAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */; };
+		55CB61CC87890595F6315371 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 63F1211468B41C1E7922854B /* Cocoa.framework */; };
+		5B29CDDAD9F8726E77720FB6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69A42527480270430FD8B9FC /* Assets.xcassets */; };
+		5EE0A11F7162F8B4C7FB01B7 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 838B28CBF2405D6475BC7435 /* Security.framework */; };
+		69C67C36C220FDFB98909DBA /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 638403F03F5F8EDE43CDC99D /* main.m */; };
+		6DBABE875546DAD458359754 /* CoreServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F12A8B6220000EAC0172E17C /* CoreServices.framework */; };
+		6E5A41BDE95D5AF4F10C86FC /* MBNotesSync.m in Sources */ = {isa = PBXBuildFile; fileRef = 26D8F2924F33A5AE43BFA6A6 /* MBNotesSync.m */; };
+		71D01F828D56216405D23C3E /* FMDatabaseQueue.m in Sources */ = {isa = PBXBuildFile; fileRef = 3AC25AAFCA476C7C5805BD7D /* FMDatabaseQueue.m */; };
+		837F5056EAC64932B8B51A4F /* MBNoteCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54EED55994369A481B38EBCD /* MBNoteCrypto.swift */; };
+		94C651F5ABF6EB60D530B14D /* MBNotesDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 4EF47AA46E15A009E6E532E4 /* MBNotesDatabase.m */; };
+		9628F58699C1822620CB671E /* MBNoteCell.m in Sources */ = {isa = PBXBuildFile; fileRef = A59C6217C6B56D736AD83A43 /* MBNoteCell.m */; };
+		A11795D138F2394CFFAD9549 /* MBNotesStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 7B77423D50AB206CB8EF73D1 /* MBNotesStore.m */; };
+		A12EC13BFF82CA53E0E23685 /* MBEditorController.m in Sources */ = {isa = PBXBuildFile; fileRef = 7FCA4625BB937639ABD4E14D /* MBEditorController.m */; };
+		ADB10A675312ED04DE83FA2E /* MBNotesController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5C82D7A06DD076519FC122FC /* MBNotesController.m */; };
+		B8F8D170266291DEC6F7128B /* MBMarkdownTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = C8869551AB8421ECE7D2EA27 /* MBMarkdownTextView.m */; };
+		E1ECDD9402989B40DA4A8554 /* FMDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 23EAECBB3453CDE88046328B /* FMDatabase.m */; };
+		E436030E98FF68E2FF225C3C /* MBNotebook.m in Sources */ = {isa = PBXBuildFile; fileRef = AF7C11F2194225761C310A14 /* MBNotebook.m */; };
+		EBB7C82E921A2DC22CC6C00A /* StrataTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 3B640A05A5EBF79396BFB913 /* StrataTests.m */; };
+		EC4C2C5F6D4903AD4D57FF4E /* RFHighlightingTextStorage.m in Sources */ = {isa = PBXBuildFile; fileRef = 9F246F75EB24A6561E0FADF1 /* RFHighlightingTextStorage.m */; };
+		F68CA55CF7BF92E799637AB4 /* MBClient.m in Sources */ = {isa = PBXBuildFile; fileRef = C7C41F7BE6EC5A502E61BF7E /* MBClient.m */; };
+		FA27470F2F326282EDDA0F65 /* FMDatabaseAdditions.m in Sources */ = {isa = PBXBuildFile; fileRef = BA01318279E53FEC4C78D96C /* FMDatabaseAdditions.m */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		613D8E1B493D6B840210B697 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0308DE0E415F96CDEDC80DD4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9F511AD53D6D8D3FD7431645;
+			remoteInfo = Strata;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0176B474A298C1003D59C884 /* FMDatabaseQueue.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabaseQueue.h; sourceTree = "<group>"; };
+		14D50F6B89FEAE46A9BDB768 /* MBAppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBAppDelegate.h; sourceTree = "<group>"; };
+		22659234D741BD63B43A2026 /* FMDatabaseAdditions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabaseAdditions.h; sourceTree = "<group>"; };
+		23EAECBB3453CDE88046328B /* FMDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabase.m; sourceTree = "<group>"; };
+		26D8F2924F33A5AE43BFA6A6 /* MBNotesSync.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesSync.m; sourceTree = "<group>"; };
+		3AC25AAFCA476C7C5805BD7D /* FMDatabaseQueue.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabaseQueue.m; sourceTree = "<group>"; };
+		3B640A05A5EBF79396BFB913 /* StrataTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = StrataTests.m; sourceTree = "<group>"; };
+		4BEE10900778188077126315 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		4EF47AA46E15A009E6E532E4 /* MBNotesDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesDatabase.m; sourceTree = "<group>"; };
+		54EED55994369A481B38EBCD /* MBNoteCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MBNoteCrypto.swift; sourceTree = "<group>"; };
+		5C82D7A06DD076519FC122FC /* MBNotesController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesController.m; sourceTree = "<group>"; };
+		61E16BF224410D8658116CA4 /* MBNotesStore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesStore.h; sourceTree = "<group>"; };
+		6268C194FD800E835F045773 /* MBNotesTextView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesTextView.h; sourceTree = "<group>"; };
+		638403F03F5F8EDE43CDC99D /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		63F1211468B41C1E7922854B /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		67E246A45F790C9D2C571608 /* MBNote.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNote.h; sourceTree = "<group>"; };
+		69A42527480270430FD8B9FC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6DCC844C4C9D6EA8F682BF95 /* MBNotesController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesController.h; sourceTree = "<group>"; };
+		6E8F17BD45DA810350296877 /* MBNotesSync.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesSync.h; sourceTree = "<group>"; };
+		7A53AE91EC2D20DC35973101 /* MBNote.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNote.m; sourceTree = "<group>"; };
+		7B5206E2662C3C9C0AC05E3E /* FMResultSet.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMResultSet.h; sourceTree = "<group>"; };
+		7B77423D50AB206CB8EF73D1 /* MBNotesStore.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesStore.m; sourceTree = "<group>"; };
+		7FCA4625BB937639ABD4E14D /* MBEditorController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBEditorController.m; sourceTree = "<group>"; };
+		81709F6490BA7E350860A9CA /* Strata.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Strata.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		838B28CBF2405D6475BC7435 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		877CB35EFCB69AE8C6A0DEB0 /* FMResultSet.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMResultSet.m; sourceTree = "<group>"; };
+		8BA47907940B01EE9DDB4DC2 /* FMDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabase.h; sourceTree = "<group>"; };
+		8FD850085ABF9A56C295A7D6 /* FMDB.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDB.h; sourceTree = "<group>"; };
+		9099DA55B32732482C932B91 /* MBNotesFolder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesFolder.m; sourceTree = "<group>"; };
+		9F246F75EB24A6561E0FADF1 /* RFHighlightingTextStorage.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RFHighlightingTextStorage.m; sourceTree = "<group>"; };
+		A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBAppDelegate.m; sourceTree = "<group>"; };
+		A59C6217C6B56D736AD83A43 /* MBNoteCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNoteCell.m; sourceTree = "<group>"; };
+		A787229D44C4506117AC8DE3 /* MBNoteCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNoteCell.h; sourceTree = "<group>"; };
+		AD7B18AB4B61B430B64642EE /* MBMarkdownTextView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBMarkdownTextView.h; sourceTree = "<group>"; };
+		AF7C11F2194225761C310A14 /* MBNotebook.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotebook.m; sourceTree = "<group>"; };
+		BA01318279E53FEC4C78D96C /* FMDatabaseAdditions.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabaseAdditions.m; sourceTree = "<group>"; };
+		BC746B2F47439000F380B003 /* RFHighlightingTextStorage.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RFHighlightingTextStorage.h; sourceTree = "<group>"; };
+		C7C2CC8BAF0BB87463010B2D /* MBNotesDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesDatabase.h; sourceTree = "<group>"; };
+		C7C41F7BE6EC5A502E61BF7E /* MBClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBClient.m; sourceTree = "<group>"; };
+		C85388F54FCD6A3D70C3781B /* FMDatabasePool.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabasePool.m; sourceTree = "<group>"; };
+		C8869551AB8421ECE7D2EA27 /* MBMarkdownTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBMarkdownTextView.m; sourceTree = "<group>"; };
+		D24B8897A0AB34310ED7A8E9 /* MBNotebook.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotebook.h; sourceTree = "<group>"; };
+		D47617B65010295F7D9C39B5 /* FMDatabasePool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabasePool.h; sourceTree = "<group>"; };
+		D59744D7FA2FFDB36BB2FB79 /* MBClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBClient.h; sourceTree = "<group>"; };
+		E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesTextView.m; sourceTree = "<group>"; };
+		E59187C43831268646257379 /* MBNotesFolder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesFolder.h; sourceTree = "<group>"; };
+		EC3A5A90BF9ACE5ED7A72FE7 /* StrataTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StrataTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F09D785FB09353CC46ADA87B /* MBEditorController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBEditorController.h; sourceTree = "<group>"; };
+		F12A8B6220000EAC0172E17C /* CoreServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreServices.framework; path = System/Library/Frameworks/CoreServices.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AE85662898743CCFB30CAF32 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				14A7FC527A725EE8D93212C2 /* libsqlite3.tbd in Frameworks */,
+				55CB61CC87890595F6315371 /* Cocoa.framework in Frameworks */,
+				5EE0A11F7162F8B4C7FB01B7 /* Security.framework in Frameworks */,
+				6DBABE875546DAD458359754 /* CoreServices.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		02B9998924DD693FDEC01A0F /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				3B640A05A5EBF79396BFB913 /* StrataTests.m */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		04819C313353D96ABAB09AA7 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				4B0C519D81EB3F0A1E27ABDB /* FMDB */,
+			);
+			path = Vendor;
+			sourceTree = "<group>";
+		};
+		4B0C519D81EB3F0A1E27ABDB /* FMDB */ = {
+			isa = PBXGroup;
+			children = (
+				8BA47907940B01EE9DDB4DC2 /* FMDatabase.h */,
+				23EAECBB3453CDE88046328B /* FMDatabase.m */,
+				22659234D741BD63B43A2026 /* FMDatabaseAdditions.h */,
+				BA01318279E53FEC4C78D96C /* FMDatabaseAdditions.m */,
+				D47617B65010295F7D9C39B5 /* FMDatabasePool.h */,
+				C85388F54FCD6A3D70C3781B /* FMDatabasePool.m */,
+				0176B474A298C1003D59C884 /* FMDatabaseQueue.h */,
+				3AC25AAFCA476C7C5805BD7D /* FMDatabaseQueue.m */,
+				8FD850085ABF9A56C295A7D6 /* FMDB.h */,
+				7B5206E2662C3C9C0AC05E3E /* FMResultSet.h */,
+				877CB35EFCB69AE8C6A0DEB0 /* FMResultSet.m */,
+			);
+			path = FMDB;
+			sourceTree = "<group>";
+		};
+		A679CC17D3C438D006093149 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				81709F6490BA7E350860A9CA /* Strata.app */,
+				EC3A5A90BF9ACE5ED7A72FE7 /* StrataTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C55501FB705EEF8B72799473 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				63F1211468B41C1E7922854B /* Cocoa.framework */,
+				F12A8B6220000EAC0172E17C /* CoreServices.framework */,
+				4BEE10900778188077126315 /* libsqlite3.tbd */,
+				838B28CBF2405D6475BC7435 /* Security.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		DCD1522F3E33930F183CE911 = {
+			isa = PBXGroup;
+			children = (
+				69A42527480270430FD8B9FC /* Assets.xcassets */,
+				EB36F4CCAA32503FAA9DCF0E /* Source */,
+				02B9998924DD693FDEC01A0F /* Tests */,
+				04819C313353D96ABAB09AA7 /* Vendor */,
+				C55501FB705EEF8B72799473 /* Frameworks */,
+				A679CC17D3C438D006093149 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		EB36F4CCAA32503FAA9DCF0E /* Source */ = {
+			isa = PBXGroup;
+			children = (
+				638403F03F5F8EDE43CDC99D /* main.m */,
+				14D50F6B89FEAE46A9BDB768 /* MBAppDelegate.h */,
+				A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */,
+				D59744D7FA2FFDB36BB2FB79 /* MBClient.h */,
+				C7C41F7BE6EC5A502E61BF7E /* MBClient.m */,
+				F09D785FB09353CC46ADA87B /* MBEditorController.h */,
+				7FCA4625BB937639ABD4E14D /* MBEditorController.m */,
+				AD7B18AB4B61B430B64642EE /* MBMarkdownTextView.h */,
+				C8869551AB8421ECE7D2EA27 /* MBMarkdownTextView.m */,
+				67E246A45F790C9D2C571608 /* MBNote.h */,
+				7A53AE91EC2D20DC35973101 /* MBNote.m */,
+				D24B8897A0AB34310ED7A8E9 /* MBNotebook.h */,
+				AF7C11F2194225761C310A14 /* MBNotebook.m */,
+				A787229D44C4506117AC8DE3 /* MBNoteCell.h */,
+				A59C6217C6B56D736AD83A43 /* MBNoteCell.m */,
+				54EED55994369A481B38EBCD /* MBNoteCrypto.swift */,
+				6DCC844C4C9D6EA8F682BF95 /* MBNotesController.h */,
+				5C82D7A06DD076519FC122FC /* MBNotesController.m */,
+				C7C2CC8BAF0BB87463010B2D /* MBNotesDatabase.h */,
+				4EF47AA46E15A009E6E532E4 /* MBNotesDatabase.m */,
+				E59187C43831268646257379 /* MBNotesFolder.h */,
+				9099DA55B32732482C932B91 /* MBNotesFolder.m */,
+				61E16BF224410D8658116CA4 /* MBNotesStore.h */,
+				7B77423D50AB206CB8EF73D1 /* MBNotesStore.m */,
+				6E8F17BD45DA810350296877 /* MBNotesSync.h */,
+				26D8F2924F33A5AE43BFA6A6 /* MBNotesSync.m */,
+				6268C194FD800E835F045773 /* MBNotesTextView.h */,
+				E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */,
+				BC746B2F47439000F380B003 /* RFHighlightingTextStorage.h */,
+				9F246F75EB24A6561E0FADF1 /* RFHighlightingTextStorage.m */,
+			);
+			path = Source;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		358FDB18101BF1C226F3E04E /* StrataTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F8B0887FAD0BCB68013A4212 /* Build configuration list for PBXNativeTarget "StrataTests" */;
+			buildPhases = (
+				0F75128D92BCDD70DCA09CDD /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0D2ED094F39E90E13DF0692C /* PBXTargetDependency */,
+			);
+			name = StrataTests;
+			packageProductDependencies = (
+			);
+			productName = StrataTests;
+			productReference = EC3A5A90BF9ACE5ED7A72FE7 /* StrataTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		9F511AD53D6D8D3FD7431645 /* Strata */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BA1ABBCC1F39A1388790B06F /* Build configuration list for PBXNativeTarget "Strata" */;
+			buildPhases = (
+				75326CA2C2D5C3AF91980350 /* Sources */,
+				49C37EA914D91234DA6A5E6F /* Resources */,
+				AE85662898743CCFB30CAF32 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Strata;
+			packageProductDependencies = (
+			);
+			productName = Strata;
+			productReference = 81709F6490BA7E350860A9CA /* Strata.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0308DE0E415F96CDEDC80DD4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					358FDB18101BF1C226F3E04E = {
+						DevelopmentTeam = 3F9MDJ6K4E;
+					};
+					9F511AD53D6D8D3FD7431645 = {
+						DevelopmentTeam = 3F9MDJ6K4E;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = B95216C4F8F746178DE7D8FB /* Build configuration list for PBXProject "Strata" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = DCD1522F3E33930F183CE911;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A679CC17D3C438D006093149 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9F511AD53D6D8D3FD7431645 /* Strata */,
+				358FDB18101BF1C226F3E04E /* StrataTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		49C37EA914D91234DA6A5E6F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5B29CDDAD9F8726E77720FB6 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0F75128D92BCDD70DCA09CDD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EBB7C82E921A2DC22CC6C00A /* StrataTests.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		75326CA2C2D5C3AF91980350 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E1ECDD9402989B40DA4A8554 /* FMDatabase.m in Sources */,
+				FA27470F2F326282EDDA0F65 /* FMDatabaseAdditions.m in Sources */,
+				378ADA4387A22C2A6529BA91 /* FMDatabasePool.m in Sources */,
+				71D01F828D56216405D23C3E /* FMDatabaseQueue.m in Sources */,
+				049D0A2E8393CED51B679173 /* FMResultSet.m in Sources */,
+				449F0E326706824F1AE58724 /* MBAppDelegate.m in Sources */,
+				F68CA55CF7BF92E799637AB4 /* MBClient.m in Sources */,
+				A12EC13BFF82CA53E0E23685 /* MBEditorController.m in Sources */,
+				B8F8D170266291DEC6F7128B /* MBMarkdownTextView.m in Sources */,
+				3EBCACC4FD1EE1B07AAD3CD4 /* MBNote.m in Sources */,
+				9628F58699C1822620CB671E /* MBNoteCell.m in Sources */,
+				837F5056EAC64932B8B51A4F /* MBNoteCrypto.swift in Sources */,
+				E436030E98FF68E2FF225C3C /* MBNotebook.m in Sources */,
+				ADB10A675312ED04DE83FA2E /* MBNotesController.m in Sources */,
+				94C651F5ABF6EB60D530B14D /* MBNotesDatabase.m in Sources */,
+				16F80C7662E65EE476417772 /* MBNotesFolder.m in Sources */,
+				A11795D138F2394CFFAD9549 /* MBNotesStore.m in Sources */,
+				6E5A41BDE95D5AF4F10C86FC /* MBNotesSync.m in Sources */,
+				3AC1F78657E113896B754FFF /* MBNotesTextView.m in Sources */,
+				EC4C2C5F6D4903AD4D57FF4E /* RFHighlightingTextStorage.m in Sources */,
+				69C67C36C220FDFB98909DBA /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0D2ED094F39E90E13DF0692C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9F511AD53D6D8D3FD7431645 /* Strata */;
+			targetProxy = 613D8E1B493D6B840210B697 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		19DB7F8CCB386FCB80AAC28B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = blog.micro.strata.desktop.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Strata.app/Contents/MacOS/Strata";
+			};
+			name = Release;
+		};
+		498B16C2D3B70059D944CA39 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Strata.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = blog.micro.strata.desktop;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		55B7761F50FEE83FA2584936 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Strata.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = blog.micro.strata.desktop;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		AF9837C0E1152F044D715B48 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 3F9MDJ6K4E;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/Vendor/FMDB $(SRCROOT)/Source";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C2D7C507519F2C947DDD83C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = blog.micro.strata.desktop.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Strata.app/Contents/MacOS/Strata";
+			};
+			name = Debug;
+		};
+		EBB4AB15860109999000ED12 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 3F9MDJ6K4E;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/Vendor/FMDB $(SRCROOT)/Source";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B95216C4F8F746178DE7D8FB /* Build configuration list for PBXProject "Strata" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EBB4AB15860109999000ED12 /* Debug */,
+				AF9837C0E1152F044D715B48 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BA1ABBCC1F39A1388790B06F /* Build configuration list for PBXNativeTarget "Strata" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				55B7761F50FEE83FA2584936 /* Debug */,
+				498B16C2D3B70059D944CA39 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F8B0887FAD0BCB68013A4212 /* Build configuration list for PBXNativeTarget "StrataTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2D7C507519F2C947DDD83C9 /* Debug */,
+				19DB7F8CCB386FCB80AAC28B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 0308DE0E415F96CDEDC80DD4 /* Project object */;
+}

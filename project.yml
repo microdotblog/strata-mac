@@ -1,0 +1,71 @@
+name: Strata
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+settings:
+  base:
+    CLANG_ENABLE_OBJC_ARC: YES
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: 3F9MDJ6K4E
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: 1
+    HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/FMDB $(SRCROOT)/Source"
+targets:
+  Strata:
+    type: application
+    platform: macOS
+    sources:
+      - Source
+      - Assets.xcassets
+      - path: Vendor/FMDB
+        excludes: ["LICENSE.txt"]
+    dependencies:
+      - sdk: libsqlite3.tbd
+      - sdk: Cocoa.framework
+      - sdk: Security.framework
+      - sdk: CoreServices.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: blog.micro.strata.desktop
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Strata.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        CFBundleURLTypes:
+          - CFBundleURLName: blog.micro.strata.desktop
+            CFBundleURLSchemes: [strata]
+  StrataTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: Strata
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: blog.micro.strata.desktop.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Strata.app/Contents/MacOS/Strata"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  Strata:
+    build:
+      targets:
+        Strata: all
+        StrataTests: [test]
+    test:
+      targets:
+        - StrataTests
