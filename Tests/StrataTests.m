@@ -247,6 +247,46 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects([MBNote cleanKey:[@"mkey" stringByAppendingString:TestKey()]], TestKey());
 }
 
+- (void) testToolbarSearch
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main.window setFrameAutosaveName:@""];
+	NSSplitViewController* split = (id)main.window.contentViewController;
+	split.splitView.autosaveName = nil;
+	[main showWindow:nil];
+	[main newNote:nil];
+	[self.store editNote:main.editor.note text:@"Reading list\nBooks to pick up this weekend"];
+	[main newNote:nil];
+	[self.store editNote:main.editor.note text:@"Travel plans\nThursday morning"];
+
+	NSSearchToolbarItem* search = [main valueForKey:@"searchItem"];
+	XCTAssertTrue([main.window.toolbar.items containsObject:search]);
+	XCTAssertTrue(split.splitViewItems.firstObject.allowsFullHeightLayout);
+	for (NSNumber* width in @[@900, @610]) {
+		[main.window setContentSize:NSMakeSize(width.doubleValue, 500)];
+		[split.splitView setPosition:265 ofDividerAtIndex:0];
+		[main.window layoutIfNeeded];
+		for (NSView* view in @[ main.tableView.enclosingScrollView, main.editor.textView.enclosingScrollView ]) {
+			NSRect frame = [view convertRect:view.bounds toView:nil];
+			XCTAssertLessThanOrEqual(NSMaxY(frame), NSMaxY(main.window.contentLayoutRect));
+		}
+
+		NSInteger count = main.tableView.numberOfRows;
+		[main focusSearch:nil];
+		// AppKit may animate the search field open in a narrow window.
+		NSPredicate* focused = [NSPredicate predicateWithFormat:@"currentEditor != nil"];
+		[self expectationForPredicate:focused evaluatedWithObject:search.searchField handler:nil];
+		[self waitForExpectationsWithTimeout:2 handler:nil];
+		search.searchField.stringValue = @"books";
+		[search.searchField sendAction:search.searchField.action to:search.searchField.target];
+		XCTAssertEqual(main.tableView.numberOfRows, 1);
+		[main newNote:nil];
+		XCTAssertEqualObjects(search.searchField.stringValue, @"");
+		XCTAssertEqual(main.tableView.numberOfRows, count + 1);
+	}
+	[main close];
+}
+
 - (void) testNotebookSwitching
 {
 	XCTAssertTrue([self.store connectAccount:@"test"]);

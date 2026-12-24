@@ -2,7 +2,7 @@
 #import "MBNotesSync.h"
 #import "MBEditorController.h"
 
-@interface MBNotesController : NSWindowController <NSTableViewDelegate, NSTableViewDataSource, NSToolbarDelegate, NSWindowDelegate, NSSearchFieldDelegate>
+@interface MBNotesController : NSWindowController <NSTableViewDelegate, NSTableViewDataSource, NSToolbarDelegate, NSWindowDelegate>
 
 @property (readonly) MBNotesStore* store;
 @property (readonly) MBEditorController* editor;

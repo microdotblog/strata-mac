@@ -61,7 +61,7 @@
 	[NSLayoutConstraint activateConstraints:@[
 		[self.infoLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
 		[self.infoLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
-		[self.infoLabel.topAnchor constraintEqualToAnchor:self.view.topAnchor], self.infoHeight,
+		[self.infoLabel.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor], self.infoHeight,
 		[scroll.topAnchor constraintEqualToAnchor:self.infoLabel.bottomAnchor],
 		[scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 		[scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -70,6 +70,19 @@
 		[self.emptyLabel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
 	]];
 	[self displayNote:YES];
+}
+
+- (void) viewWillAppear
+{
+	[super viewWillAppear];
+	[self updateWindowBackground];
+}
+
+- (void) updateWindowBackground
+{
+	if (self.view.window.styleMask & NSWindowStyleMaskFullSizeContentView) {
+		self.view.window.backgroundColor = self.textView.backgroundColor;
+	}
 }
 
 - (void) setNote:(MBNote *)note
@@ -127,6 +140,7 @@
 	}
 	self.textView.backgroundColor = paper;
 	self.textView.enclosingScrollView.backgroundColor = paper;
+	[self updateWindowBackground];
 	NSMutableArray* info = [NSMutableArray array];
 	if (note.isShared) {
 		[info addObject:@"Shared on Micro.blog"];

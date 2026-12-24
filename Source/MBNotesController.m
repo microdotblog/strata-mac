@@ -3,7 +3,7 @@
 #import "MBNoteCell.h"
 
 @interface MBNotesController ()
-@property (strong) NSSearchField* searchField;
+@property (strong) NSSearchToolbarItem* searchItem;
 @property (strong) NSPopUpButton* notebookButton;
 @property (strong) NSTextField* statusLabel;
 @property (strong) NSProgressIndicator* spinner;
@@ -18,13 +18,16 @@
 - (instancetype) initWithStore:(MBNotesStore *)store
 {
 	NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 900, 610)
-		styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
+		styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskFullSizeContentView
 		backing:NSBackingStoreBuffered defer:NO];
 	self = [super initWithWindow:window];
 	if (self) {
 		_store = store;
 		_windows = [NSMutableDictionary dictionary];
 		window.title = @"Strata";
+		window.titleVisibility = NSWindowTitleHidden;
+		window.titlebarAppearsTransparent = YES;
+		window.toolbarStyle = NSWindowToolbarStyleUnified;
 		window.delegate = self;
 		window.releasedWhenClosed = NO;
 		window.contentMinSize = NSMakeSize(610, 360);
@@ -35,7 +38,6 @@
 		toolbar.delegate = self;
 		window.toolbar = toolbar;
 		window.toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-		window.toolbarStyle = NSWindowToolbarStyleUnified;
 
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(notesChanged:) name:MBNotesChanged object:store];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveFailed:) name:MBNotesSaveFailed object:store];
@@ -57,7 +59,7 @@
 	item.minimumThickness = 210;
 	item.maximumThickness = 440;
 	item.canCollapse = NO;
-	item.allowsFullHeightLayout = NO;
+	item.allowsFullHeightLayout = YES;
 	[split addSplitViewItem:item];
 
 	_editor = [[MBEditorController alloc] initWithStore:self.store];
@@ -77,13 +79,6 @@
 	self.notebookButton.target = self;
 	self.notebookButton.action = @selector(notebookChanged:);
 	[self.notebookButton setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-
-	self.searchField = [[NSSearchField alloc] init];
-	self.searchField.placeholderString = @"Search Notes";
-	self.searchField.delegate = self;
-	self.searchField.sendsSearchStringImmediately = YES;
-	self.searchField.target = self;
-	self.searchField.action = @selector(search:);
 
 	_tableView = [[NSTableView alloc] init];
 	_tableView.headerView = nil;
@@ -116,28 +111,25 @@
 	self.spinner.style = NSProgressIndicatorStyleSpinning;
 	self.spinner.displayedWhenStopped = NO;
 
-	NSStackView* header = [NSStackView stackViewWithViews:@[ self.notebookButton, self.searchField ]];
-	header.orientation = NSUserInterfaceLayoutOrientationVertical;
-	header.alignment = NSLayoutAttributeLeading;
-	header.spacing = 10;
-	for (NSView* view in @[header, scroll, self.statusLabel, self.spinner]) {
+	NSStackView* list = [NSStackView stackViewWithViews:@[ self.notebookButton, scroll ]];
+	list.orientation = NSUserInterfaceLayoutOrientationVertical;
+	list.alignment = NSLayoutAttributeCenterX;
+	list.spacing = 10;
+	for (NSView* view in @[list, self.statusLabel, self.spinner]) {
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 		[sidebar addSubview:view];
 	}
 	[NSLayoutConstraint activateConstraints:@[
-		[header.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor constant:12],
-		[header.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor constant:-12],
-		[header.topAnchor constraintEqualToAnchor:sidebar.safeAreaLayoutGuide.topAnchor constant:12],
-		[self.notebookButton.widthAnchor constraintEqualToAnchor:header.widthAnchor],
-		[self.searchField.widthAnchor constraintEqualToAnchor:header.widthAnchor],
-		[scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:10],
-		[scroll.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor],
-		[scroll.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor],
-		[scroll.bottomAnchor constraintEqualToAnchor:self.statusLabel.topAnchor constant:-9],
+		[list.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor],
+		[list.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor],
+		[list.topAnchor constraintEqualToAnchor:sidebar.safeAreaLayoutGuide.topAnchor constant:12],
+		[list.bottomAnchor constraintEqualToAnchor:self.statusLabel.topAnchor constant:-9],
+		[self.notebookButton.widthAnchor constraintEqualToAnchor:list.widthAnchor constant:-24],
+		[scroll.widthAnchor constraintEqualToAnchor:list.widthAnchor],
 		[self.statusLabel.bottomAnchor constraintEqualToAnchor:sidebar.bottomAnchor constant:-11],
-		[self.statusLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:2],
+		[self.statusLabel.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor constant:14],
 		[self.statusLabel.trailingAnchor constraintEqualToAnchor:self.spinner.leadingAnchor constant:-6],
-		[self.spinner.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+		[self.spinner.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor constant:-12],
 		[self.spinner.centerYAnchor constraintEqualToAnchor:self.statusLabel.centerYAnchor],
 		[self.spinner.widthAnchor constraintEqualToConstant:16], [self.spinner.heightAnchor constraintEqualToConstant:16]
 	]];
@@ -145,7 +137,7 @@
 
 - (NSArray *) toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar
 {
-	return @[ NSToolbarFlexibleSpaceItemIdentifier, @"Account", @"NewNote" ];
+	return @[ @"NewNote", NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier, @"Account", @"Search" ];
 }
 
 - (NSArray *) toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar
@@ -155,6 +147,18 @@
 
 - (NSToolbarItem *) toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier willBeInsertedIntoToolbar:(BOOL)flag
 {
+	if ([identifier isEqual:@"Search"]) {
+		NSSearchToolbarItem* search = [[NSSearchToolbarItem alloc] initWithItemIdentifier:identifier];
+		search.label = @"Search Notes";
+		search.preferredWidthForSearchField = 200;
+		search.searchField.placeholderString = search.label;
+		search.searchField.sendsSearchStringImmediately = YES;
+		search.searchField.target = self;
+		search.searchField.action = @selector(search:);
+		self.searchItem = search;
+		return search;
+	}
+
 	NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
 	if ([identifier isEqual:@"Account"] && !self.store.username.length) {
 		item.label = @"Sign in to Micro.blog";
@@ -170,12 +174,15 @@
 		item.target = NSApp.delegate;
 		item.toolTip = [NSString stringWithFormat:@"Sync with @%@", self.store.username];
 	}
-	else {
+	else if ([identifier isEqual:@"NewNote"]) {
 		item.label = @"New Note";
 		item.toolTip = @"New Note (⌘N)";
 		item.image = [NSImage imageWithSystemSymbolName:@"square.and.pencil" accessibilityDescription:@"New Note"];
 		item.target = self;
 		item.action = @selector(newNote:);
+	}
+	else {
+		return nil;
 	}
 	return item;
 }
@@ -241,7 +248,7 @@
 {
 	[self updateNotebooks];
 	MBNote* selected = self.editor.note;
-	NSString* search = self.searchField.stringValue;
+	NSString* search = self.searchItem.searchField.stringValue;
 	NSNumber* notebook_id = self.notebookButton.selectedItem.representedObject;
 	NSMutableArray* results = [NSMutableArray array];
 	for (MBNote* note in self.store.notes) {
@@ -342,13 +349,13 @@
 - (void) focusSearch:(id)sender
 {
 	[self showWindow:nil];
-	[self.searchField selectText:nil];
+	[self.searchItem beginSearchInteraction];
 }
 
 - (void) newNote:(id)sender
 {
 	[self showWindow:nil];
-	self.searchField.stringValue = @"";
+	self.searchItem.searchField.stringValue = @"";
 	MBNote* note = [self.store newNoteInNotebook:self.notebookButton.selectedItem.representedObject];
 	self.editor.note = note;
 	[self updateNotesList];
