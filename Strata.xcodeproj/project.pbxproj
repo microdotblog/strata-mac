@@ -12,6 +12,7 @@
 		16F80C7662E65EE476417772 /* MBNotesFolder.m in Sources */ = {isa = PBXBuildFile; fileRef = 9099DA55B32732482C932B91 /* MBNotesFolder.m */; };
 		378ADA4387A22C2A6529BA91 /* FMDatabasePool.m in Sources */ = {isa = PBXBuildFile; fileRef = C85388F54FCD6A3D70C3781B /* FMDatabasePool.m */; };
 		3AC1F78657E113896B754FFF /* MBNotesTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */; };
+		3BEDCC6453D96A97F563FC55 /* MBSettingsController.m in Sources */ = {isa = PBXBuildFile; fileRef = 920A5E422BE44153C36FAC66 /* MBSettingsController.m */; };
 		3EBCACC4FD1EE1B07AAD3CD4 /* MBNote.m in Sources */ = {isa = PBXBuildFile; fileRef = 7A53AE91EC2D20DC35973101 /* MBNote.m */; };
 		449F0E326706824F1AE58724 /* MBAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */; };
 		55CB61CC87890595F6315371 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 63F1211468B41C1E7922854B /* Cocoa.framework */; };
@@ -66,6 +67,7 @@
 		69A42527480270430FD8B9FC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6DCC844C4C9D6EA8F682BF95 /* MBNotesController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesController.h; sourceTree = "<group>"; };
 		6E8F17BD45DA810350296877 /* MBNotesSync.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesSync.h; sourceTree = "<group>"; };
+		74B0013C5FB506F5F5BD17F3 /* MBSettingsController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBSettingsController.h; sourceTree = "<group>"; };
 		7A53AE91EC2D20DC35973101 /* MBNote.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNote.m; sourceTree = "<group>"; };
 		7B5206E2662C3C9C0AC05E3E /* FMResultSet.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMResultSet.h; sourceTree = "<group>"; };
 		7B77423D50AB206CB8EF73D1 /* MBNotesStore.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesStore.m; sourceTree = "<group>"; };
@@ -76,6 +78,7 @@
 		8BA47907940B01EE9DDB4DC2 /* FMDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabase.h; sourceTree = "<group>"; };
 		8FD850085ABF9A56C295A7D6 /* FMDB.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDB.h; sourceTree = "<group>"; };
 		9099DA55B32732482C932B91 /* MBNotesFolder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesFolder.m; sourceTree = "<group>"; };
+		920A5E422BE44153C36FAC66 /* MBSettingsController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBSettingsController.m; sourceTree = "<group>"; };
 		9F246F75EB24A6561E0FADF1 /* RFHighlightingTextStorage.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RFHighlightingTextStorage.m; sourceTree = "<group>"; };
 		A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBAppDelegate.m; sourceTree = "<group>"; };
 		A59C6217C6B56D736AD83A43 /* MBNoteCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNoteCell.m; sourceTree = "<group>"; };
@@ -210,6 +213,8 @@
 				26D8F2924F33A5AE43BFA6A6 /* MBNotesSync.m */,
 				6268C194FD800E835F045773 /* MBNotesTextView.h */,
 				E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */,
+				74B0013C5FB506F5F5BD17F3 /* MBSettingsController.h */,
+				920A5E422BE44153C36FAC66 /* MBSettingsController.m */,
 				BC746B2F47439000F380B003 /* RFHighlightingTextStorage.h */,
 				9F246F75EB24A6561E0FADF1 /* RFHighlightingTextStorage.m */,
 			);
@@ -337,6 +342,7 @@
 				A11795D138F2394CFFAD9549 /* MBNotesStore.m in Sources */,
 				6E5A41BDE95D5AF4F10C86FC /* MBNotesSync.m in Sources */,
 				3AC1F78657E113896B754FFF /* MBNotesTextView.m in Sources */,
+				3BEDCC6453D96A97F563FC55 /* MBSettingsController.m in Sources */,
 				EC4C2C5F6D4903AD4D57FF4E /* RFHighlightingTextStorage.m in Sources */,
 				69C67C36C220FDFB98909DBA /* main.m in Sources */,
 			);

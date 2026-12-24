@@ -24,6 +24,14 @@ Strata checks all notebooks before uploading pending notes. Nonempty local notes
 
 Use Account → Sync Now (⌘R) to retry after a connection failure. The sidebar shows sync status. Hover over a truncated error to read the full message.
 
+## Notebooks
+
+Use the pop-up above the sidebar to filter notes and choose where ⌘N creates a note. **All Notes** shows every notebook and creates notes in the default notebook.
+
+Choose **Manage Notebooks…** from the pop-up or open **Strata → Settings…** (⌘,). Once signed in and synced, you can create a notebook, rename it, or choose one of Micro.blog’s five light and dark color pairs. Double-click a notebook to edit it. Changes require a connection to Micro.blog.
+
+Deleting a notebook also deletes its synced notes, including shared notes. Strata asks for confirmation and keeps at least one notebook. If a notebook disappears during sync, Strata preserves unsynced edits as private notes.
+
 ## Tests
 
 Run Product → Test (⌘U). Tests use temporary folders and simulated API replies. They do not access your notes or require a Micro.blog account.

@@ -5,6 +5,7 @@ typedef void (^MBResponse)(NSDictionary* response, NSError* error);
 @interface MBClient : NSObject
 
 @property (copy, readonly) NSString* username;
+@property (copy, readonly) NSString* plan;
 @property (copy, readonly) NSString* secretKey;
 - (instancetype) initWithCredentials:(NSDictionary *)credentials;
 - (void) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion;

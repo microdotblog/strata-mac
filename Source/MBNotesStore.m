@@ -296,24 +296,33 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 	}
 
+	NSSet* notebookIDs = [NSSet setWithArray:[notebooks valueForKey:@"id"]];
 	for (MBNote* note in self.notes) {
+		BOOL missingNotebook = note.notebookID && ![notebookIDs containsObject:note.notebookID];
 		if (note.noteID && ![seen containsObject:note.noteID]) {
 			if (note.isDeleted || (!note.needsSync && !note.hasExternalEdit)) {
 				[self forgetNote:note];
+				continue;
 			}
-			else {
-				note.noteID = nil;
-				note.serverDigest = nil;
-				note.isShared = NO;
-				note.sharedURL = nil;
-				note.isEncrypted = YES;
-				if (![self saveNote:note]) {
-					return NO;
-				}
-			}
+			note.noteID = nil;
+			note.serverDigest = nil;
+			note.isShared = NO;
+			note.sharedURL = nil;
+			note.isEncrypted = YES;
 		}
 		else if (note.isDeleted && !note.noteID) {
 			[self forgetNote:note];
+			continue;
+		}
+		else if (!missingNotebook || note.noteID) {
+			continue;
+		}
+		// Keep drafts and local edits, but never upload them to a deleted notebook.
+		if (missingNotebook) {
+			note.notebookID = nil;
+		}
+		if (![self saveNote:note]) {
+			return NO;
 		}
 	}
 	[self notifyChange:nil];

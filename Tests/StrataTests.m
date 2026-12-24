@@ -287,6 +287,163 @@ static NSString* TestKey(void)
 	[main close];
 }
 
+- (void) testNotebookSettings
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main.window setFrameAutosaveName:@""];
+	NSSplitViewController* split = (id)main.window.contentViewController;
+	split.splitView.autosaveName = nil;
+	[main showWindow:nil];
+	NSPopUpButton* popup = [main valueForKey:@"notebookButton"];
+	XCTAssertEqual(main.window.toolbar.items.firstObject.view, popup);
+	[popup selectItem:popup.lastItem];
+	[popup sendAction:popup.action to:popup.target];
+	XCTAssertNil(main.selectedNotebookID);
+	NSWindowController* settings = [main valueForKey:@"settings"];
+	XCTAssertTrue(settings.window.visible);
+	NSButton* add = [settings valueForKey:@"addButton"];
+	NSButton* remove = [settings valueForKey:@"deleteButton"];
+	XCTAssertFalse(add.enabled);
+	[self startSync];
+	main.sync = self.sync;
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertTrue(add.enabled);
+	XCTAssertFalse(remove.enabled);
+
+	[add performClick:nil];
+	NSWindow* sheet = settings.window.attachedSheet;
+	NSTextField* name = (id)sheet.initialFirstResponder;
+	name.stringValue = @"  Books and articles for next year  ";
+	[settings.window endSheet:sheet returnCode:NSAlertFirstButtonReturn];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"method == 'POST'"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:2 handler:nil];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	XCTAssertNil(self.client.params[@"id"]);
+	XCTAssertEqualObjects(self.client.params[@"name"], @"Books and articles for next year");
+	XCTAssertEqualObjects(self.client.params[@"color_light"], @"#fef9da");
+	XCTAssertFalse(add.enabled);
+	[self.client reply:@{ @"id": @20, @"name": self.client.params[@"name"] }];
+	NSDictionary* first = @{ @"id": @10, @"title": @"Notebook" };
+	NSDictionary* created = @{ @"id": @20, @"title": @"Books and articles for next year" };
+	[self.client reply:@{ @"items": @[ first, created ] }];
+	[self.client reply:@{ @"items": @[] }];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	XCTAssertTrue(remove.enabled);
+	[main.window setContentSize:NSMakeSize(610, 360)];
+	[split.splitView setPosition:210 ofDividerAtIndex:0];
+	[main.window layoutIfNeeded];
+	XCTAssertTrue([main.window.toolbar.visibleItems containsObject:main.window.toolbar.items.firstObject]);
+	XCTAssertEqualObjects(popup.titleOfSelectedItem, created[@"title"]);
+
+	NSDictionary* colors = MBNotebook.colorPresets[3];
+	[self.sync saveNotebookID:@20 name:@"Library" colors:colors completion:^(NSDictionary* result, NSError* error) {
+		XCTAssertNil(error);
+	}];
+	XCTAssertEqualObjects(self.client.params, (@{ @"name": @"Library", @"id": @20, @"color_light": @"#dae4f9", @"color_dark": @"#4e78c8" }));
+	[self.client reply:@{ @"id": @20, @"name": @"Library" }];
+	NSDictionary* edited = @{ @"id": @20, @"title": @"Library", @"_microblog": @{ @"colors": colors, @"type": @"reading" } };
+	[self.client reply:@{ @"items": @[ first, edited ] }];
+	[self.client reply:@{ @"items": @[] }];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqualObjects(popup.titleOfSelectedItem, @"Library");
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	[remove performClick:nil];
+	XCTAssertNotNil(settings.window.attachedSheet);
+	[settings.window endSheet:settings.window.attachedSheet returnCode:NSAlertFirstButtonReturn];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"attachedSheet == nil"] evaluatedWithObject:settings.window handler:nil];
+	[self waitForExpectationsWithTimeout:2 handler:nil];
+	XCTAssertNil(self.client.completion);
+	[main closeEditors];
+	[main close];
+	[self openStore:@"test"];
+	XCTAssertEqualObjects(self.store.notebooks.lastObject, edited);
+}
+
+- (void) testDeleteNotebookDuringEdit
+{
+	[self startSync];
+	NSDictionary* page = @{ @"items": @[] };
+	[self.client reply:page];
+	[self.sync deleteNotebookID:@10 completion:^(NSDictionary* response, NSError* error) {
+		XCTAssertNotNil(error);
+	}];
+	XCTAssertNil(self.client.completion);
+	[self.sync refresh];
+	[self.client reply:@{ @"items": @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @20, @"title": @"Reading" } ] }];
+	[self.client reply:page];
+	[self.client reply:@{ @"items": @[
+		[self serverNote:@7 ciphertext:[MBNote encryptText:@"Original" withKey:TestKey()]],
+		[self serverNote:@8 ciphertext:[MBNote encryptText:@"Remove" withKey:TestKey()]]
+	] }];
+	MBNote* note = self.store.notes.firstObject;
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main selectNotebookID:@20];
+	[self.sync deleteNotebookID:@20 completion:^(NSDictionary* response, NSError* error) {
+		XCTAssertNil(error);
+	}];
+	XCTAssertEqualObjects(self.client.method, @"DELETE");
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks/20");
+	[self.store editNote:note text:@"Keep this change"];
+	[self.sync pushChanges];
+	[self.client reply:@{}];
+	[self returnNotebooks];
+	[self.client reply:page];
+	XCTAssertNil(main.selectedNotebookID);
+	XCTAssertEqual(self.store.notes.count, 1);
+	XCTAssertNil(self.client.params[@"id"]);
+	XCTAssertNil(self.client.params[@"notebook_id"]);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], @"Keep this change");
+	[self.client reply:[self serverNote:@9 ciphertext:self.client.params[@"text"]]];
+	XCTAssertEqualObjects(note.notebookID, @10);
+	[main close];
+}
+
+- (void) testInvalidAndFailedNotebookChanges
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBResponse failed = ^(NSDictionary* response, NSError* error) {
+		XCTAssertNotNil(error);
+	};
+	[self.sync saveNotebookID:nil name:@"  " colors:nil completion:failed];
+	[self.sync saveNotebookID:@99 name:@"Missing" colors:nil completion:failed];
+	XCTAssertNil(self.client.completion);
+	[self.sync saveNotebookID:@10 name:@"Renamed" colors:nil completion:failed];
+	XCTAssertNil(self.client.params[@"color_light"]);
+	[self.sync saveNotebookID:nil name:@"Busy" colors:nil completion:failed];
+	[self.client reply:nil];
+	XCTAssertNotNil(self.sync.error);
+	XCTAssertEqualObjects(self.store.notebooks.firstObject[@"title"], @"Notebook");
+	[self.sync saveNotebookID:nil name:@"Wait for refresh" colors:nil completion:failed];
+	XCTAssertNil(self.client.completion);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertNil(self.sync.error);
+	XCTAssertTrue(self.sync.ready);
+}
+
+- (void) testNotebookColorOnlyAndPlan
+{
+	self.client = [[StubClient alloc] initWithCredentials:@{ @"username": @"test", @"key": TestKey(), @"token": @"test", @"plan": @"one" }];
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertFalse(self.sync.canCreateNotebook);
+	[self.sync saveNotebookID:nil name:@"Extra" colors:nil completion:^(NSDictionary* response, NSError* error) {
+		XCTAssertNotNil(error);
+	}];
+	XCTAssertNil(self.client.completion);
+	[self.sync saveNotebookID:@10 name:nil colors:MBNotebook.colorPresets[2] completion:^(NSDictionary* response, NSError* error) {
+		XCTAssertNil(error);
+	}];
+	XCTAssertEqualObjects(self.client.params, (@{ @"id": @10, @"color_light": @"#e6f4eb", @"color_dark": @"#3e7a70" }));
+	[self.client reply:@{ @"id": @10, @"name": @"Notebook" }];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertTrue(self.sync.ready);
+}
+
 - (void) testNotebookSwitching
 {
 	XCTAssertTrue([self.store connectAccount:@"test"]);

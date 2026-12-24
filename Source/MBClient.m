@@ -22,6 +22,7 @@
 	if (self) {
 		_token = [credentials[@"token"] copy];
 		_username = [credentials[@"username"] copy];
+		_plan = [credentials[@"plan"] copy];
 		_secretKey = [credentials[@"key"] copy];
 	}
 	return self;
@@ -118,7 +119,8 @@
 
 - (BOOL) saveCredentials
 {
-	NSDictionary* credentials = @{ @"username": self.username, @"token": _token, @"key": self.secretKey };
+	NSMutableDictionary* credentials = [@{ @"username": self.username, @"token": _token, @"key": self.secretKey } mutableCopy];
+	credentials[@"plan"] = self.plan;
 	NSData* data = [NSJSONSerialization dataWithJSONObject:credentials options:0 error:NULL];
 	NSDictionary* values = @{ (__bridge id)kSecValueData: data };
 	NSMutableDictionary* query = [[MBClient keychainQuery] mutableCopy];

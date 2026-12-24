@@ -1,10 +1,14 @@
 #import "MBAppDelegate.h"
 #import "MBNotesController.h"
 #import "MBNoteCell.h"
+#import "MBSettingsController.h"
 
 @interface MBNotesController ()
 @property (strong) NSSearchToolbarItem* searchItem;
 @property (strong) NSPopUpButton* notebookButton;
+@property (strong) NSLayoutConstraint* notebookWidth;
+@property (strong) NSNumber* selectedNotebookID;
+@property (strong) MBSettingsController* settings;
 @property (strong) NSTextField* statusLabel;
 @property (strong) NSProgressIndicator* spinner;
 @property (strong) NSMutableDictionary* windows;
@@ -71,15 +75,19 @@
 	[self.window setContentSize:size];
 	[split.splitView setPosition:275 ofDividerAtIndex:0];
 	split.splitView.autosaveName = @"StrataSplitView";
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(resizeNotebookButton:) name:NSSplitViewDidResizeSubviewsNotification object:split.splitView];
+}
+
+- (void) resizeNotebookButton:(NSNotification *)notification
+{
+	NSSplitViewController* split = (id)self.window.contentViewController;
+	CGFloat width = split.splitView.arrangedSubviews.firstObject.frame.size.width;
+	// Leave room for the window controls so AppKit doesn't move the picker into overflow.
+	self.notebookWidth.constant = MAX(86, MIN(240, width - 118));
 }
 
 - (void) setupList:(NSView *)sidebar
 {
-	self.notebookButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-	self.notebookButton.target = self;
-	self.notebookButton.action = @selector(notebookChanged:);
-	[self.notebookButton setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-
 	_tableView = [[NSTableView alloc] init];
 	_tableView.headerView = nil;
 	_tableView.backgroundColor = NSColor.clearColor;
@@ -111,21 +119,15 @@
 	self.spinner.style = NSProgressIndicatorStyleSpinning;
 	self.spinner.displayedWhenStopped = NO;
 
-	NSStackView* list = [NSStackView stackViewWithViews:@[ self.notebookButton, scroll ]];
-	list.orientation = NSUserInterfaceLayoutOrientationVertical;
-	list.alignment = NSLayoutAttributeCenterX;
-	list.spacing = 10;
-	for (NSView* view in @[list, self.statusLabel, self.spinner]) {
+	for (NSView* view in @[scroll, self.statusLabel, self.spinner]) {
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 		[sidebar addSubview:view];
 	}
 	[NSLayoutConstraint activateConstraints:@[
-		[list.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor],
-		[list.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor],
-		[list.topAnchor constraintEqualToAnchor:sidebar.safeAreaLayoutGuide.topAnchor constant:12],
-		[list.bottomAnchor constraintEqualToAnchor:self.statusLabel.topAnchor constant:-9],
-		[self.notebookButton.widthAnchor constraintEqualToAnchor:list.widthAnchor constant:-24],
-		[scroll.widthAnchor constraintEqualToAnchor:list.widthAnchor],
+		[scroll.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor],
+		[scroll.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor],
+		[scroll.topAnchor constraintEqualToAnchor:sidebar.safeAreaLayoutGuide.topAnchor constant:8],
+		[scroll.bottomAnchor constraintEqualToAnchor:self.statusLabel.topAnchor constant:-9],
 		[self.statusLabel.bottomAnchor constraintEqualToAnchor:sidebar.bottomAnchor constant:-11],
 		[self.statusLabel.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor constant:14],
 		[self.statusLabel.trailingAnchor constraintEqualToAnchor:self.spinner.leadingAnchor constant:-6],
@@ -137,7 +139,7 @@
 
 - (NSArray *) toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar
 {
-	return @[ @"NewNote", NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier, @"Account", @"Search" ];
+	return @[ @"Notebooks", NSToolbarSidebarTrackingSeparatorItemIdentifier, @"NewNote", NSToolbarFlexibleSpaceItemIdentifier, @"Account", @"Search" ];
 }
 
 - (NSArray *) toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar
@@ -160,7 +162,22 @@
 	}
 
 	NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
-	if ([identifier isEqual:@"Account"] && !self.store.username.length) {
+	if ([identifier isEqual:@"Notebooks"]) {
+		item.label = @"Notebooks";
+		self.notebookButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+		self.notebookButton.target = self;
+		self.notebookButton.action = @selector(notebookChanged:);
+		self.notebookButton.bezelStyle = NSBezelStyleToolbar;
+		self.notebookButton.cell.lineBreakMode = NSLineBreakByTruncatingTail;
+		[self.notebookButton setAccessibilityLabel:@"Notebook"];
+		[self.notebookButton setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+		self.notebookWidth = [self.notebookButton.widthAnchor constraintEqualToConstant:150];
+		[self resizeNotebookButton:nil];
+		self.notebookWidth.active = YES;
+		[self updateNotebooks];
+		item.view = self.notebookButton;
+	}
+	else if ([identifier isEqual:@"Account"] && !self.store.username.length) {
 		item.label = @"Sign in to Micro.blog";
 		NSButton* button = [NSButton buttonWithTitle:item.label target:NSApp.delegate action:@selector(signIn:)];
 		button.bezelStyle = NSBezelStyleToolbar;
@@ -222,6 +239,7 @@
 	}
 	self.statusLabel.stringValue = [NSString stringWithFormat:@"%lu %@  ·  %@", (unsigned long)self.currentNotes.count, self.currentNotes.count == 1 ? @"note" : @"notes", status];
 	self.statusLabel.toolTip = self.statusLabel.stringValue;
+	[self.settings updateStatus];
 }
 
 - (void) updateNotebooks
@@ -230,18 +248,26 @@
 		return;
 	}
 	self.lastNotebooks = self.store.notebooks;
-	NSNumber* selected = self.notebookButton.selectedItem.representedObject;
 	[self.notebookButton removeAllItems];
 	[self.notebookButton addItemWithTitle:@"All Notes"];
 	for (NSDictionary* item in self.store.notebooks) {
 		NSMenuItem* entry = [[NSMenuItem alloc] initWithTitle:item[@"title"] action:NULL keyEquivalent:@""];
 		entry.representedObject = item[@"id"];
+		entry.image = [MBNotebook notebookWithItem:item].swatch;
 		[self.notebookButton.menu addItem:entry];
-		if ([selected isEqual:entry.representedObject]) {
-			[self.notebookButton selectItem:entry];
-		}
 	}
-	self.notebookButton.hidden = self.store.notebooks.count == 0;
+	[self.notebookButton.menu addItem:NSMenuItem.separatorItem];
+	[self.notebookButton.menu addItemWithTitle:@"Manage Notebooks…" action:NULL keyEquivalent:@""];
+	[self restoreNotebookSelection];
+}
+
+- (void) restoreNotebookSelection
+{
+	NSInteger index = self.selectedNotebookID ? [self.notebookButton indexOfItemWithRepresentedObject:self.selectedNotebookID] : 0;
+	[self.notebookButton selectItemAtIndex:index < 0 ? 0 : index];
+	self.selectedNotebookID = self.notebookButton.selectedItem.representedObject;
+	self.editor.selectedNotebookID = self.selectedNotebookID;
+	self.notebookButton.toolTip = self.notebookButton.titleOfSelectedItem;
 }
 
 - (void) updateNotesList
@@ -249,7 +275,7 @@
 	[self updateNotebooks];
 	MBNote* selected = self.editor.note;
 	NSString* search = self.searchItem.searchField.stringValue;
-	NSNumber* notebook_id = self.notebookButton.selectedItem.representedObject;
+	NSNumber* notebook_id = self.selectedNotebookID;
 	NSMutableArray* results = [NSMutableArray array];
 	for (MBNote* note in self.store.notes) {
 		if (!note.isDeleted && (!notebook_id || [notebook_id isEqual:note.notebookID]) &&
@@ -338,7 +364,27 @@
 
 - (void) notebookChanged:(id)sender
 {
+	if (self.notebookButton.selectedItem == self.notebookButton.lastItem) {
+		[self restoreNotebookSelection];
+		[self showSettings:nil];
+		return;
+	}
+	[self selectNotebookID:self.notebookButton.selectedItem.representedObject];
+}
+
+- (void) selectNotebookID:(NSNumber *)notebookID
+{
+	self.selectedNotebookID = notebookID;
+	[self restoreNotebookSelection];
 	[self updateNotesList];
+}
+
+- (void) showSettings:(id)sender
+{
+	if (!self.settings) {
+		self.settings = [[MBSettingsController alloc] initWithMainController:self];
+	}
+	[self.settings showWindow:sender];
 }
 
 - (void) search:(id)sender
@@ -356,7 +402,7 @@
 {
 	[self showWindow:nil];
 	self.searchItem.searchField.stringValue = @"";
-	MBNote* note = [self.store newNoteInNotebook:self.notebookButton.selectedItem.representedObject];
+	MBNote* note = [self.store newNoteInNotebook:self.selectedNotebookID];
 	self.editor.note = note;
 	[self updateNotesList];
 	[self.tableView scrollRowToVisible:self.tableView.selectedRow];
@@ -425,6 +471,8 @@
 
 - (void) closeEditors
 {
+	[self.settings close];
+	self.settings = nil;
 	for (NSWindowController* editor in self.windows.allValues) {
 		[editor close];
 	}

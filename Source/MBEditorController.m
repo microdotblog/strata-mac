@@ -85,6 +85,14 @@
 	}
 }
 
+- (void) setSelectedNotebookID:(NSNumber *)selectedNotebookID
+{
+	_selectedNotebookID = selectedNotebookID;
+	if (!self.note && self.isViewLoaded) {
+		[self displayNote:NO];
+	}
+}
+
 - (void) setNote:(MBNote *)note
 {
 	if (_note == note) {
@@ -133,7 +141,7 @@
 	}
 	NSColor* paper = [NSColor colorNamed:@"color_highlight_background"];
 	for (NSDictionary* item in self.store.notebooks) {
-		if ([item[@"id"] isEqual:note.notebookID]) {
+		if ([item[@"id"] isEqual:note ? note.notebookID : self.selectedNotebookID]) {
 			paper = [MBNotebook notebookWithItem:item].paperColor;
 			break;
 		}

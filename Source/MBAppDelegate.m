@@ -85,6 +85,8 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	NSMenu* app = [self addMenu:@"Strata"];
 	[app addItemWithTitle:@"About Strata" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
 	[app addItem:NSMenuItem.separatorItem];
+	[app addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","].target = self;
+	[app addItem:NSMenuItem.separatorItem];
 	[app addItemWithTitle:@"Hide Strata" action:@selector(hide:) keyEquivalent:@"h"];
 	[app addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
 	[app addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
@@ -133,6 +135,10 @@ static NSString* const kSignInRequested = @"SignInRequested";
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
 {
+	if (NSApp.keyWindow != self.main.window && ![NSApp.keyWindow.contentViewController isKindOfClass:MBEditorController.class] &&
+		(item.action == @selector(deleteNote:) || item.action == @selector(openSelectedNote:))) {
+		return NO;
+	}
 	if (item.action == @selector(openSelectedNote:)) {
 		return self.main.editor.note != nil;
 	}
@@ -152,6 +158,11 @@ static NSString* const kSignInRequested = @"SignInRequested";
 - (void) showMain:(id)sender
 {
 	[self.main showWindow:nil];
+}
+
+- (void) showSettings:(id)sender
+{
+	[self.main showSettings:sender];
 }
 
 - (void) newNote:(id)sender
@@ -273,7 +284,11 @@ static NSString* const kSignInRequested = @"SignInRequested";
 			[self message:@"Different Micro.blog account" detail:@"Sign out before connecting another account."];
 			return;
 		}
-		[self requestKeyForCredentials:@{ @"username": username, @"token": token }];
+		NSMutableDictionary* credentials = [@{ @"username": username, @"token": token } mutableCopy];
+		if ([response[@"plan"] isKindOfClass:NSString.class]) {
+			credentials[@"plan"] = response[@"plan"];
+		}
+		[self requestKeyForCredentials:credentials];
 	}];
 }
 

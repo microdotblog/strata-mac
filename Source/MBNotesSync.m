@@ -39,9 +39,80 @@
 - (void) stop
 {
 	self.stopped = YES;
+	self.ready = NO;
 	[self.refreshTimer invalidate];
 	[self.saveTimer invalidate];
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (BOOL) canCreateNotebook
+{
+	// Older Keychain entries lack a plan. In that case let the server decide.
+	NSString* plan = self.client.plan;
+	return !plan || (plan.length && ![plan isEqual:@"free"] && ![plan isEqual:@"one"]);
+}
+
+- (void) saveNotebookID:(NSNumber *)notebookID name:(NSString *)name colors:(NSDictionary *)colors completion:(MBResponse)completion
+{
+	NSString* trimmed = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+	if (!notebookID && !self.canCreateNotebook) {
+		completion(nil, [MBClient errorWithMessage:@"This plan doesn’t support new notebooks."]);
+		return;
+	}
+	if (!trimmed.length && (name || !notebookID || !colors)) {
+		completion(nil, [MBClient errorWithMessage:@"Enter a notebook name."]);
+		return;
+	}
+	NSMutableDictionary* params = [NSMutableDictionary dictionary];
+	params[@"name"] = trimmed;
+	params[@"id"] = notebookID;
+	params[@"color_light"] = colors[@"light"];
+	params[@"color_dark"] = colors[@"dark"];
+	[self changeNotebookID:notebookID parameters:params completion:completion];
+}
+
+- (void) deleteNotebookID:(NSNumber *)notebookID completion:(MBResponse)completion
+{
+	if (!notebookID || self.store.notebooks.count <= 1) {
+		completion(nil, [MBClient errorWithMessage:@"Keep at least one notebook."]);
+		return;
+	}
+	[self changeNotebookID:notebookID parameters:nil completion:completion];
+}
+
+- (void) changeNotebookID:(NSNumber *)notebookID parameters:(NSDictionary *)params completion:(MBResponse)completion
+{
+	if (self.stopped || !self.ready || self.busy || ![self.client.username isEqual:self.store.username] ||
+		(notebookID && ![[self.store.notebooks valueForKey:@"id"] containsObject:notebookID])) {
+		completion(nil, [MBClient errorWithMessage:@"Wait for sync to finish and check the notebook list before trying again."]);
+		return;
+	}
+	// Serialize notebook changes with note writes and full refreshes.
+	self.busy = YES;
+	if (self.stateChanged) {
+		self.stateChanged();
+	}
+	NSString* path = params ? @"/notes/notebooks" : [NSString stringWithFormat:@"/notes/notebooks/%@", notebookID];
+	[self.client request:params ? @"POST" : @"DELETE" path:path parameters:params completion:^(NSDictionary* response, NSError* error) {
+		if (self.stopped) {
+			return;
+		}
+		NSNumber* savedID = response[@"id"];
+		if (!error && params && (![savedID isKindOfClass:NSNumber.class] || savedID.longLongValue <= 0 ||
+			(notebookID && ![savedID isEqual:notebookID]) || (params[@"name"] && ![response[@"name"] isEqual:params[@"name"]]))) {
+			error = [MBClient errorWithMessage:@"Couldn’t confirm the notebook change. Sync to check your notebooks."];
+		}
+		if (error) {
+			[self finishWithError:error];
+			completion(nil, error);
+			return;
+		}
+		// The feed includes notebook type, colors, and any changes to the default notebook.
+		self.ready = NO;
+		self.busy = NO;
+		completion(response, nil);
+		[self refresh];
+	}];
 }
 
 - (void) scheduleSave:(NSNotification *)notification

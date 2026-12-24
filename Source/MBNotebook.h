@@ -19,6 +19,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (strong) NSColor* darkColor;
 
 + (instancetype) notebookWithItem:(NSDictionary *)item;
++ (NSArray<NSDictionary*> *) colorPresets;
++ (nullable NSColor *) colorFromHex:(NSString *)s;
++ (NSImage *) swatchForColors:(NSDictionary *)colors;
+- (NSImage *) swatch;
 - (NSColor *) paperColor;
 
 @end
