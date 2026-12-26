@@ -49,6 +49,32 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	return [self.records copy];
 }
 
+- (void) saveEditorSession:(NSDictionary *)session
+{
+	[self.database saveEditorSession:session username:self.username];
+}
+
+- (NSDictionary *) editorSession
+{
+	return [self.database editorSessionForUser:self.username];
+}
+
+- (NSNumber *) defaultNotebookID
+{
+	// Imported folders have temporary negative IDs and are never the default.
+	NSNumber* first = nil;
+	for (NSDictionary* item in self.notebooks) {
+		NSNumber* notebookID = item[@"id"];
+		if (notebookID.longLongValue > 0) {
+			if ([item[@"title"] isEqual:@"Notebook"]) {
+				return notebookID;
+			}
+			first = first ?: notebookID;
+		}
+	}
+	return first;
+}
+
 - (BOOL) connectAccount:(NSString *)username
 {
 	if (self.username.length || !username.length || ![self flush]) {
@@ -132,11 +158,82 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 
 - (MBNote *) newNoteInNotebook:(NSNumber *)notebookID
 {
+	return [self newNoteInNotebook:notebookID text:@""];
+}
+
+- (MBNote *) newNoteInNotebook:(NSNumber *)notebookID text:(NSString *)text
+{
 	MBNote* note = [[MBNote alloc] init];
 	note.notebookID = notebookID;
+	note.text = text;
+	note.needsSync = text.length > 0;
 	[self.records insertObject:note atIndex:0];
 	[self noteEdited:note];
 	return note;
+}
+
+- (MBNote *) importNotes:(MBNoteImport *)source notebookID:(NSNumber *)notebookID error:(NSError **)error
+{
+	NSArray* books = self.notebooks;
+	if (source.folderName) {
+		// Micro.blog IDs are positive. Keep the folder together through launch,
+		// offline edits and sign-in until the notebook receives its server ID.
+		do {
+			notebookID = @(-1 - (NSInteger)arc4random());
+		} while ([[books valueForKey:@"id"] containsObject:notebookID]);
+		books = [books arrayByAddingObject:@{ @"id": notebookID, @"title": source.folderName }];
+	}
+	else if (notebookID && ![[books valueForKey:@"id"] containsObject:notebookID]) {
+		if (error) {
+			*error = [NSError errorWithDomain:@"Strata" code:1 userInfo:@{ NSLocalizedDescriptionKey: @"The selected notebook changed. Open the file again." }];
+		}
+		return nil;
+	}
+
+	// Commit the entire import before exposing it to the editors or sync.
+	NSMutableArray* notes = [NSMutableArray array];
+	for (NSString* text in source.texts) {
+		MBNote* note = [[MBNote alloc] init];
+		note.text = text;
+		note.notebookID = notebookID;
+		note.needsSync = YES;
+		[notes addObject:note];
+	}
+	if (![self.database importNotes:notes notebooks:source.folderName ? books : nil username:self.username]) {
+		if (error) {
+			*error = self.database.lastError;
+		}
+		return nil;
+	}
+	_notebooks = books;
+	[self.records addObjectsFromArray:notes];
+	[self.pendingFiles addObjectsFromArray:notes];
+	[self flush];
+	[self notifyChange:nil];
+	[[NSNotificationCenter defaultCenter] postNotificationName:MBNotesEdited object:self];
+	return notes.lastObject;
+}
+
+- (BOOL) replaceLocalNotebookID:(NSNumber *)localID withID:(NSNumber *)serverID
+{
+	NSMutableArray* books = [self.notebooks mutableCopy];
+	NSUInteger index = [[books valueForKey:@"id"] indexOfObject:localID];
+	if (index == NSNotFound || localID.longLongValue >= 0 || serverID.longLongValue <= 0) {
+		return NO;
+	}
+	books[index] = @{ @"id": serverID, @"title": books[index][@"title"] };
+	if (![self.database replaceLocalNotebookID:localID withID:serverID notebooks:books username:self.username]) {
+		[self reportError:self.database.lastError];
+		return NO;
+	}
+	_notebooks = [books copy];
+	for (MBNote* note in self.records) {
+		if ([note.notebookID isEqual:localID]) {
+			note.notebookID = serverID;
+		}
+	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:MBNotesChanged object:self userInfo:@{ @"localNotebook": localID, @"serverNotebook": serverID }];
+	return YES;
 }
 
 - (void) editNote:(MBNote *)note text:(NSString *)text
@@ -149,6 +246,33 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	note.needsSync = YES;
 	note.hasExternalEdit = NO;
 	[self noteEdited:note];
+}
+
+- (void) moveNote:(MBNote *)note toNotebookID:(NSNumber *)notebookID
+{
+	NSNumber* current = note.notebookID ?: self.defaultNotebookID;
+	BOOL onServer = note.noteID || note.pendingCreate;
+	if (!note || note.isDeleted || ![self.records containsObject:note] || current.longLongValue == notebookID.longLongValue ||
+		(notebookID ? ![[self.notebooks valueForKey:@"id"] containsObject:notebookID] : self.defaultNotebookID != nil) ||
+		(onServer && notebookID.longLongValue <= 0)) {
+		return;
+	}
+	note.notebookID = notebookID;
+	note.hasPendingMove = onServer;
+	[self saveNote:note];
+	[self notifyChange:nil];
+	[[NSNotificationCenter defaultCenter] postNotificationName:MBNotesEdited object:self];
+}
+
+- (void) setPinned:(BOOL)pinned forNote:(MBNote *)note
+{
+	if (!note || note.isDeleted || note.isPinned == pinned || ![self.records containsObject:note]) {
+		return;
+	}
+	// Pins only affect local ordering. Leave the modification date and sync flags alone.
+	note.isPinned = pinned;
+	[self saveNote:note];
+	[self notifyChange:nil];
 }
 
 - (void) deleteNote:(MBNote *)note
@@ -234,7 +358,17 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 
 - (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks
 {
+	return [self mergeNotes:remote notebooks:notebooks preservingNoteIDs:nil];
+}
+
+- (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks preservingNoteIDs:(NSSet *)unreadableIDs
+{
 	// Called only after all notebooks and all pages have loaded successfully.
+	for (NSDictionary* item in self.notebooks) {
+		if ([item[@"id"] longLongValue] < 0) {
+			notebooks = [notebooks arrayByAddingObject:item];
+		}
+	}
 	if (![self.database saveNotebooks:notebooks username:self.username]) {
 		[self reportError:self.database.lastError];
 		return NO;
@@ -252,6 +386,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 	}
 
+	NSSet* notebookIDs = [NSSet setWithArray:[notebooks valueForKey:@"id"]];
 	NSMutableSet* seen = [NSMutableSet set];
 	for (MBNote* incoming in remote) {
 		[seen addObject:incoming.noteID];
@@ -261,6 +396,10 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 			note.pendingCreate = nil;
 		}
 		else {
+			if (note.hasPendingMove && ![notebookIDs containsObject:note.notebookID]) {
+				// The destination was deleted while offline. Keep the server location.
+				note.hasPendingMove = NO;
+			}
 			BOOL was_dirty = note.needsSync;
 			if (was_dirty && [note.text isEqual:incoming.text]) {
 				note.needsSync = NO;
@@ -269,9 +408,12 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 				(![note.serverDigest isEqual:incoming.serverDigest] || note.isEncrypted != incoming.isEncrypted || note.isShared != incoming.isShared)) {
 				// Another client changed the same note. Keep the local version as a private copy.
 				note.noteID = nil;
+				note.hasPendingMove = NO;
 				note.serverDigest = nil;
 				note.isShared = NO;
 				note.sharedURL = nil;
+				note.attachedBookISBN = nil;
+				note.attachedBookTitle = nil;
 				note.isEncrypted = YES;
 				if (![self saveNote:note]) {
 					return NO;
@@ -282,9 +424,10 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 				note = incoming;
 				[self.records addObject:note];
 			}
-			else if (!note.pendingCreate && !was_dirty && [note.serverDigest isEqual:incoming.serverDigest] && [note.notebookID isEqual:incoming.notebookID] &&
+			else if (!note.pendingCreate && !note.hasPendingMove && !was_dirty && [note.serverDigest isEqual:incoming.serverDigest] && [note.notebookID isEqual:incoming.notebookID] &&
 				note.isShared == incoming.isShared && note.isEncrypted == incoming.isEncrypted && [note.updatedAt isEqual:incoming.updatedAt] &&
-				[note.sharedURL ?: @"" isEqual:incoming.sharedURL ?: @""] && [note.attachedBookTitle ?: @"" isEqual:incoming.attachedBookTitle ?: @""]) {
+				[note.sharedURL ?: @"" isEqual:incoming.sharedURL ?: @""] && [note.attachedBookISBN ?: @"" isEqual:incoming.attachedBookISBN ?: @""] &&
+				[note.attachedBookTitle ?: @"" isEqual:incoming.attachedBookTitle ?: @""]) {
 				continue;
 			}
 			else {
@@ -296,18 +439,27 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 	}
 
-	NSSet* notebookIDs = [NSSet setWithArray:[notebooks valueForKey:@"id"]];
 	for (MBNote* note in self.notes) {
+		// A record we couldn't read is still present on the server.
+		if ([unreadableIDs containsObject:note.noteID]) {
+			continue;
+		}
 		BOOL missingNotebook = note.notebookID && ![notebookIDs containsObject:note.notebookID];
 		if (note.noteID && ![seen containsObject:note.noteID]) {
-			if (note.isDeleted || (!note.needsSync && !note.hasExternalEdit)) {
+			if (note.isDeleted || (!note.needsSync && !note.hasExternalEdit && !note.hasPendingMove)) {
 				[self forgetNote:note];
 				continue;
 			}
 			note.noteID = nil;
+			if (note.hasPendingMove) {
+				note.hasPendingMove = NO;
+				note.needsSync = !note.hasExternalEdit;
+			}
 			note.serverDigest = nil;
 			note.isShared = NO;
 			note.sharedURL = nil;
+			note.attachedBookISBN = nil;
+			note.attachedBookTitle = nil;
 			note.isEncrypted = YES;
 		}
 		else if (note.isDeleted && !note.noteID) {
@@ -320,6 +472,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		// Keep drafts and local edits, but never upload them to a deleted notebook.
 		if (missingNotebook) {
 			note.notebookID = nil;
+			note.hasPendingMove = NO;
 		}
 		if (![self saveNote:note]) {
 			return NO;

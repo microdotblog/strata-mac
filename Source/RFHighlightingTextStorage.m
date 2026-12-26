@@ -11,7 +11,8 @@
 @implementation RFHighlightingTextStorage
 {
 	NSMutableAttributedString *_imp;
-	CGFloat _fontSize;
+	NSFont* _baseFont;
+	NSParagraphStyle* _paragraphStyle;
 }
 
 - (id) init
@@ -23,11 +24,19 @@
 {
 	self = [super init];
 	if (self) {
-		_fontSize = fontSize;
+		_baseFont = [NSFont systemFontOfSize:fontSize];
+		_paragraphStyle = NSParagraphStyle.defaultParagraphStyle;
 		_imp = [[NSMutableAttributedString alloc] init];
 	}
 	
 	return self;
+}
+
+- (void) setBaseFont:(NSFont *)font paragraphStyle:(NSParagraphStyle *)style
+{
+	_baseFont = font;
+	_paragraphStyle = style;
+	[self edited:NSTextStorageEditedAttributes range:NSMakeRange(0, self.length) changeInLength:0];
 }
 
 - (NSString *) string
@@ -101,7 +110,7 @@
 
 - (void) processBold
 {
-	NSFont* bold_font = [NSFont boldSystemFontOfSize:_fontSize];
+	NSFont* bold_font = [NSFontManager.sharedFontManager convertFont:_baseFont toHaveTrait:NSBoldFontMask];
 	NSRange current_r = NSMakeRange (0, 0);
 	BOOL is_bold = NO;
 	for (NSInteger i = 0; i < self.string.length; i++) {
@@ -132,7 +141,7 @@
 
 - (void) processItalic
 {
-	NSFont* normal_font = [NSFont systemFontOfSize:_fontSize];
+	NSFont* normal_font = _baseFont;
 	NSFont* italic_font = [[NSFontManager sharedFontManager] convertFont:normal_font toHaveTrait:NSFontItalicTrait];
 	NSRange current_r = NSMakeRange (0, 0);
 	BOOL is_italic = NO;
@@ -242,7 +251,7 @@
 {
 	NSColor* title_c = [NSColor colorWithRed:0.2 green:0.478 blue:0.718 alpha:1.0];
 	NSColor* url_c = [NSColor colorWithWhite:0.502 alpha:1.0];
-	NSFont* light_font = [NSFont systemFontOfSize:_fontSize weight:NSFontWeightLight];
+	NSFont* light_font = [NSFontManager.sharedFontManager convertWeight:NO ofFont:_baseFont];
 	
 	NSRange current_r = NSMakeRange (0, 0);
 	BOOL is_title = NO;
@@ -359,7 +368,7 @@
 
 - (void) processHeaders
 {
-	NSFont* header_font = [NSFont boldSystemFontOfSize:_fontSize];
+	NSFont* header_font = [NSFontManager.sharedFontManager convertFont:_baseFont toHaveTrait:NSBoldFontMask];
 	NSColor* header_c = [NSColor colorNamed:@"color_syntax_headers"];
 	NSRange current_r = NSMakeRange (0, 0);
 	BOOL is_header = NO;
@@ -405,7 +414,7 @@
 	NSColor* tag_c = [NSColor colorNamed:@"color_syntax_tags"];
 	NSColor* attr_c = [NSColor colorNamed:@"color_syntax_attr_name"];
 	NSColor* value_c = [NSColor colorNamed:@"color_syntax_attr_value"];
-	NSFont* light_font = [NSFont systemFontOfSize:_fontSize weight:NSFontWeightLight];
+	NSFont* light_font = [NSFontManager.sharedFontManager convertWeight:NO ofFont:_baseFont];
 	NSRange current_r = NSMakeRange (0, 0);
 	BOOL is_tag = NO;
 	BOOL is_attr = NO;
@@ -511,13 +520,14 @@
 {
 	// clear fonts and colors
 	NSRange paragraph_r = NSMakeRange (0, self.string.length);
-	NSFont* normal_font = [NSFont systemFontOfSize:_fontSize];
+	NSFont* normal_font = _baseFont;
 	NSColor* normal_color = [NSColor textColor];
 	
 	[self safe_removeAttribute:NSForegroundColorAttributeName range:paragraph_r];
 	[self safe_removeAttribute:NSFontAttributeName range:paragraph_r];
 	[self safe_addAttribute:NSForegroundColorAttributeName value:normal_color range:paragraph_r];
 	[self safe_addAttribute:NSFontAttributeName value:normal_font range:paragraph_r];
+	[self safe_addAttribute:NSParagraphStyleAttributeName value:_paragraphStyle range:paragraph_r];
 
 	// update style ranges
 	[self processBold];

@@ -1,20 +1,33 @@
 #import "MBAppDelegate.h"
 #import "MBNotesController.h"
+#import "MBSignIn.h"
+#import "MBNotesKeyPanel.h"
+#import "MBNoteExport.h"
+#import "NSMenuItem+RSCore.h"
+#import <AuthenticationServices/AuthenticationServices.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-static NSString* const kSignInRequested = @"SignInRequested";
-
-@interface MBAppDelegate ()
+@interface MBAppDelegate () <ASWebAuthenticationPresentationContextProviding, NSOpenSavePanelDelegate, NSMenuDelegate>
 @property (strong) MBNotesController* main;
+@property (strong) NSMenu* noteMenu;
+@property (strong) NSMenuItem* signInItem;
+@property (strong) NSMenuItem* signOutItem;
 @property (strong) MBClient* client;
+@property (strong) MBClient* pendingClient;
 @property (strong) NSURL* root;
-@property (strong) NSURL* launchURL;
+@property (strong) ASWebAuthenticationSession* authSession;
 @property (assign) BOOL signingIn;
+@property (copy) NSArray<NSURL*>* launchFiles;
+@property (strong) NSTimer* terminationTimer;
 @end
 
 @implementation MBAppDelegate
 
 - (void) applicationDidFinishLaunching:(NSNotification *)notification
 {
+	if (![NSUserDefaults.standardUserDefaults boolForKey:@"ShowMenuIcons"]) {
+		[NSMenuItem rs_disableIcons];
+	}
 	[self setupMenus];
 	if (NSClassFromString(@"XCTestCase")) {
 		return;
@@ -26,9 +39,9 @@ static NSString* const kSignInRequested = @"SignInRequested";
 		self.client = [[MBClient alloc] initWithCredentials:credentials];
 	}
 	[self openMainWindow];
-	if (self.launchURL) {
-		[self application:NSApp openURLs:@[self.launchURL]];
-		self.launchURL = nil;
+	if (self.launchFiles.count) {
+		[self application:NSApp openURLs:self.launchFiles];
+		self.launchFiles = nil;
 	}
 }
 
@@ -42,7 +55,10 @@ static NSString* const kSignInRequested = @"SignInRequested";
 		return;
 	}
 	self.main = [[MBNotesController alloc] initWithStore:store];
+	[self.main configureNoteMenu:self.noteMenu];
+	[NSApp.mainMenu itemWithTitle:@"Notebooks"].submenu = self.main.notebooksMenu;
 	[self.main showWindow:nil];
+	[self.main restoreSession];
 	if (self.client) {
 		[self startSync];
 	}
@@ -55,6 +71,20 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	[self.main.sync start];
 }
 
+- (void) applicationDidBecomeActive:(NSNotification *)notification
+{
+	[self.main.sync refreshAutomatically];
+}
+
+- (void) applicationDidResignActive:(NSNotification *)notification
+{
+	if (!self.terminationTimer) {
+		[self.main saveSession];
+		[self.main.store flush];
+		[self.main.sync pushPendingChangesWithCompletion:nil];
+	}
+}
+
 - (BOOL) applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)hasVisibleWindows
 {
 	[self.main showWindow:nil];
@@ -63,12 +93,44 @@ static NSString* const kSignInRequested = @"SignInRequested";
 
 - (NSApplicationTerminateReply) applicationShouldTerminate:(NSApplication *)sender
 {
+	if (self.terminationTimer) {
+		return NSTerminateLater;
+	}
+	[self.main saveSession];
 	if (self.main && ![self.main.store flush]) {
 		[NSApp presentError:self.main.store.saveError];
 		return NSTerminateCancel;
 	}
+	__weak typeof(self) weak_self = self;
+	BOOL waiting = [self.main.sync pushPendingChangesWithCompletion:^{
+		[weak_self finishTermination:sender];
+	}];
+	if (waiting) {
+		// Keep AppKit responsive and leave unconfirmed changes on disk if offline.
+		self.terminationTimer = [NSTimer timerWithTimeInterval:5 repeats:NO block:^(NSTimer* timer) {
+			[weak_self finishTermination:sender];
+		}];
+		[NSRunLoop.mainRunLoop addTimer:self.terminationTimer forMode:NSRunLoopCommonModes];
+		return NSTerminateLater;
+	}
 	[self.main.sync stop];
 	return NSTerminateNow;
+}
+
+- (void) finishTermination:(NSApplication *)sender
+{
+	if (!self.terminationTimer) {
+		return;
+	}
+	[self.terminationTimer invalidate];
+	self.terminationTimer = nil;
+	if (![self.main.store flush]) {
+		[sender replyToApplicationShouldTerminate:NO];
+		[NSApp presentError:self.main.store.saveError];
+		return;
+	}
+	[self.main.sync stop];
+	[sender replyToApplicationShouldTerminate:YES];
 }
 
 - (NSMenu *) addMenu:(NSString *)title
@@ -94,13 +156,27 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	[app addItemWithTitle:@"Quit Strata" action:@selector(terminate:) keyEquivalent:@"q"];
 
 	NSMenu* file = [self addMenu:@"File"];
+	file.delegate = self;
 	[file addItemWithTitle:@"New Note" action:@selector(newNote:) keyEquivalent:@"n"].target = self;
-	[file addItemWithTitle:@"Open Note in New Window" action:@selector(openSelectedNote:) keyEquivalent:@"o"].target = self;
+	[file addItemWithTitle:@"Open…" action:@selector(openFiles:) keyEquivalent:@"o"].target = self;
 	[file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
 	[file addItemWithTitle:@"Save" action:@selector(saveNotes:) keyEquivalent:@"s"].target = self;
 	[file addItem:NSMenuItem.separatorItem];
+	[file addItemWithTitle:@"Export Note…" action:@selector(exportNote:) keyEquivalent:@""].target = self;
+	[file addItemWithTitle:@"Export Notebook…" action:@selector(exportNotebook:) keyEquivalent:@""].target = self;
+	[file addItem:NSMenuItem.separatorItem];
 	[file addItemWithTitle:@"Show Notes Folder" action:@selector(showNotesFolder:) keyEquivalent:@""].target = self;
-	[file addItemWithTitle:@"Delete Note…" action:@selector(deleteNote:) keyEquivalent:@"\x7f"].target = self;
+	[file addItemWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"R"].target = self;
+	// AppKit matches the Mac Delete key to the backspace menu equivalent.
+	NSMenuItem* deleteNote = [file addItemWithTitle:@"Delete Note…" action:@selector(deleteNote:) keyEquivalent:@"\b"];
+	deleteNote.target = self;
+	deleteNote.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+
+	[file addItem:NSMenuItem.separatorItem];
+	self.signInItem = [file addItemWithTitle:@"Sign in to Micro.blog…" action:@selector(signIn:) keyEquivalent:@""];
+	self.signInItem.target = self;
+	self.signOutItem = [file addItemWithTitle:@"Sign Out…" action:@selector(signOut:) keyEquivalent:@""];
+	self.signOutItem.target = self;
 
 	NSMenu* edit = [self addMenu:@"Edit"];
 	[edit addItemWithTitle:@"Undo" action:NSSelectorFromString(@"undo:") keyEquivalent:@"z"];
@@ -112,45 +188,54 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	[edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
 	[edit addItem:NSMenuItem.separatorItem];
 	[edit addItemWithTitle:@"Search Notes" action:@selector(focusSearch:) keyEquivalent:@"f"].target = self;
+
+	[self addMenu:@"Notebooks"];
+	self.noteMenu = [self addMenu:@"Note"];
+
 	NSMenu* format = [self addMenu:@"Format"];
 	[format addItemWithTitle:@"Bold" action:@selector(applyFormatBold:) keyEquivalent:@"b"];
 	[format addItemWithTitle:@"Italic" action:@selector(applyFormatItalic:) keyEquivalent:@"i"];
 	[format addItemWithTitle:@"Link" action:@selector(applyFormatLink:) keyEquivalent:@"k"];
 
-	NSMenu* account = [self addMenu:@"Account"];
-	[account addItemWithTitle:@"Sign in to Micro.blog…" action:@selector(signIn:) keyEquivalent:@""].target = self;
-	[account addItemWithTitle:@"Sync Now" action:@selector(syncNow:) keyEquivalent:@"r"].target = self;
-	[account addItemWithTitle:@"Update Secret Key…" action:@selector(changeKey:) keyEquivalent:@""].target = self;
-	[account addItemWithTitle:@"Notes Settings on Micro.blog…" action:@selector(openSettings:) keyEquivalent:@""].target = self;
-	[account addItem:NSMenuItem.separatorItem];
-	[account addItemWithTitle:@"Sign Out…" action:@selector(signOut:) keyEquivalent:@""].target = self;
-
 	NSMenu* window = [self addMenu:@"Window"];
 	[window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
 	[window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
 	[window addItem:NSMenuItem.separatorItem];
-	[window addItemWithTitle:@"Show Notes" action:@selector(showMain:) keyEquivalent:@"1"].target = self;
+	[window addItemWithTitle:@"Notes" action:@selector(showMain:) keyEquivalent:@"O"].target = self;
 	NSApp.windowsMenu = window;
+}
+
+- (void) menuNeedsUpdate:(NSMenu *)menu
+{
+	BOOL hasAccount = self.client || self.pendingClient;
+	NSError* error = self.main.sync.error;
+	BOOL expired = [error.domain isEqual:@"Micro.blog"] && error.code == 401;
+	self.signInItem.hidden = hasAccount && !expired;
+	self.signOutItem.hidden = !hasAccount;
 }
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
 {
-	if (NSApp.keyWindow != self.main.window && ![NSApp.keyWindow.contentViewController isKindOfClass:MBEditorController.class] &&
-		(item.action == @selector(deleteNote:) || item.action == @selector(openSelectedNote:))) {
-		return NO;
+	if (item.action == @selector(openFiles:)) {
+		return !self.main.window.attachedSheet;
 	}
-	if (item.action == @selector(openSelectedNote:)) {
-		return self.main.editor.note != nil;
+	if (item.action == @selector(exportNote:) || item.action == @selector(exportNotebook:)) {
+		MBEditorController* editor = self.activeEditor;
+		return editor && !NSApp.keyWindow.attachedSheet &&
+			(item.action == @selector(exportNotebook:) || (editor.note && !editor.note.isDeleted));
 	}
 	if (item.action == @selector(deleteNote:)) {
-		return [NSApp.keyWindow.contentViewController isKindOfClass:MBEditorController.class] || self.main.editor.note != nil;
+		return [NSApp.keyWindow.contentViewController isKindOfClass:MBEditorController.class] ||
+			(NSApp.keyWindow == self.main.window && self.main.editor.note != nil);
 	}
-	if (item.action == @selector(syncNow:) || item.action == @selector(changeKey:) || item.action == @selector(signOut:)) {
+	if (item.action == @selector(signOut:)) {
+		return (self.client || self.pendingClient) && !self.signingIn && !self.main.window.attachedSheet;
+	}
+	if (item.action == @selector(refresh:)) {
 		return self.client != nil && !self.signingIn;
 	}
 	if (item.action == @selector(signIn:)) {
-		item.title = self.client ? @"Sign In Again…" : @"Sign in to Micro.blog…";
-		return !self.signingIn;
+		return !self.signingIn && !self.main.window.attachedSheet;
 	}
 	return YES;
 }
@@ -170,14 +255,141 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	[self.main newNote:sender];
 }
 
+- (BOOL) panel:(id)sender shouldEnableURL:(NSURL *)url
+{
+	return url.hasDirectoryPath || [MBNoteImport supportsFile:url];
+}
+
+- (MBEditorController *) activeEditor
+{
+	NSWindow* window = NSApp.keyWindow ?: self.main.window;
+	if (window == self.main.window) {
+		return self.main.editor;
+	}
+	return [window.contentViewController isKindOfClass:MBEditorController.class] ? (id)window.contentViewController : nil;
+}
+
+- (void) exportNote:(id)sender
+{
+	[self presentExport:[[MBNoteExport alloc] initWithNote:self.activeEditor.note]];
+}
+
+- (void) exportNotebook:(id)sender
+{
+	MBEditorController* editor = self.activeEditor;
+	NSNumber* notebookID = editor == self.main.editor ? self.main.selectedNotebookID : editor.note.notebookID;
+	[self presentExport:[[MBNoteExport alloc] initWithNotebookID:notebookID store:self.main.store]];
+}
+
+- (void) presentExport:(MBNoteExport *)export
+{
+	NSWindow* parent = NSApp.keyWindow ?: self.main.window;
+	if (!export || !parent || parent.attachedSheet) {
+		return;
+	}
+	NSSavePanel* panel;
+	if (export.isNotebook) {
+		NSOpenPanel* folder = [NSOpenPanel openPanel];
+		folder.canChooseDirectories = YES;
+		folder.canChooseFiles = NO;
+		folder.canCreateDirectories = YES;
+		folder.message = [NSString stringWithFormat:@"Choose where to create the “%@” folder with %lu unencrypted Markdown %@.",
+			export.name, (unsigned long)export.count, export.count == 1 ? @"file" : @"files"];
+		panel = folder;
+	}
+	else {
+		panel = [NSSavePanel savePanel];
+		panel.allowedContentTypes = @[ [UTType typeWithFilenameExtension:@"md"] ];
+		panel.nameFieldStringValue = export.name;
+		panel.message = @"Save an unencrypted copy of this note as Markdown.";
+	}
+	panel.prompt = @"Export";
+	MBNotesStore* store = self.main.store;
+	NSString* username = store.username;
+	[panel beginSheetModalForWindow:parent completionHandler:^(NSModalResponse result) {
+		if (result != NSModalResponseOK || !panel.URL) {
+			return;
+		}
+		if (self.main.store != store || ![username isEqual:store.username]) {
+			[self message:@"Account Changed" detail:@"Please export again from the original account."];
+			return;
+		}
+		NSURL* url = panel.URL;
+		if (!export.isNotebook && [url.URLByDeletingLastPathComponent.URLByResolvingSymlinksInPath.path isEqual:store.folder.url.URLByResolvingSymlinksInPath.path]) {
+			[self message:@"Choose Another Folder" detail:@"Strata manages the files in this folder. Export your copy somewhere else."];
+			return;
+		}
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+			BOOL scoped = [url startAccessingSecurityScopedResource];
+			NSError* error = nil;
+			NSURL* saved = [export writeToURL:url error:&error];
+			if (scoped) {
+				[url stopAccessingSecurityScopedResource];
+			}
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (!saved) {
+					[self message:@"Couldn’t Export Markdown" detail:error.localizedDescription ?: @"Choose another location and try again."];
+				}
+				else if (export.isNotebook) {
+					[NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[saved]];
+				}
+			});
+		});
+	}];
+}
+
+- (void) openFiles:(id)sender
+{
+	[self.main showWindow:nil];
+	NSOpenPanel* panel = [NSOpenPanel openPanel];
+	panel.canChooseDirectories = YES;
+	panel.canChooseFiles = YES;
+	panel.allowsMultipleSelection = YES;
+	panel.allowedContentTypes = @[ UTTypeFolder, UTTypePlainText, [UTType typeWithFilenameExtension:@"md"] ];
+	panel.delegate = self;
+	panel.message = @"Open text files as notes, or a folder as a new notebook.";
+	[panel beginSheetModalForWindow:self.main.window completionHandler:^(NSModalResponse result) {
+		if (result == NSModalResponseOK) {
+			[self application:NSApp openURLs:panel.URLs];
+		}
+	}];
+}
+
+- (void) application:(NSApplication *)application openURLs:(NSArray<NSURL*> *)urls
+{
+	// Finder and Dock opens can arrive before applicationDidFinishLaunching:.
+	if (!self.main) {
+		self.launchFiles = [(self.launchFiles ?: @[]) arrayByAddingObjectsFromArray:urls];
+		return;
+	}
+	MBNotesController* main = self.main;
+	NSNumber* notebookID = main.selectedNotebookID;
+	NSString* username = main.store.username;
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		for (NSURL* url in urls) {
+			if (!url.isFileURL) {
+				continue;
+			}
+			NSError* readError = nil;
+			MBNoteImport* source = [[MBNoteImport alloc] initWithURL:url error:&readError];
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (main != self.main || ![username isEqual:main.store.username]) {
+					[self message:@"Account Changed" detail:@"Open the file again in the account where you want to save it."];
+					return;
+				}
+				NSError* error = readError;
+				[main showWindow:nil];
+				if (!source || ![main importNotes:source notebookID:notebookID error:&error]) {
+					[self message:@"Couldn’t Import Notes" detail:error.localizedDescription ?: @"Check the selected files and try again."];
+				}
+			});
+		}
+	});
+}
+
 - (void) deleteNote:(id)sender
 {
 	[self.main deleteNote:sender];
-}
-
-- (void) openSelectedNote:(id)sender
-{
-	[self.main openRow:sender];
 }
 
 - (void) focusSearch:(id)sender
@@ -198,14 +410,9 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	[[NSWorkspace sharedWorkspace] openURL:self.main.store.folder.url];
 }
 
-- (void) syncNow:(id)sender
+- (void) refresh:(id)sender
 {
 	[self.main.sync refresh];
-}
-
-- (void) openSettings:(id)sender
-{
-	[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://micro.blog/account/notes/settings"]];
 }
 
 - (void) message:(NSString *)title detail:(NSString *)detail
@@ -217,135 +424,163 @@ static NSString* const kSignInRequested = @"SignInRequested";
 	[alert beginSheetModalForWindow:self.main.window completionHandler:nil];
 }
 
+- (ASPresentationAnchor) presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)session
+{
+	return self.main.window;
+}
+
 - (void) signIn:(id)sender
 {
 	[self.main showWindow:nil];
 	if (self.signingIn || self.main.window.attachedSheet) {
 		return;
 	}
-	NSAlert* alert = [[NSAlert alloc] init];
-	alert.messageText = @"Sign in to Micro.blog";
-	alert.informativeText = @"Enter your Micro.blog email address to get a sign-in link. Open the link on this Mac.";
-	NSTextField* email = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 335, 25)];
-	email.placeholderString = @"Email address";
-	alert.accessoryView = email;
-	[alert addButtonWithTitle:@"Send Link"];
-	[alert addButtonWithTitle:@"Cancel"];
-	alert.window.initialFirstResponder = email;
-	[alert beginSheetModalForWindow:self.main.window completionHandler:^(NSModalResponse result) {
-		if (result != NSAlertFirstButtonReturn) {
-			return;
-		}
-		NSString* address = [email.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-		if (![address containsString:@"@"]) {
-			[self message:@"Enter an email address" detail:@"Choose Sign In to try again."];
-			return;
-		}
-		MBClient* client = [[MBClient alloc] initWithCredentials:nil];
-		self.signingIn = YES;
-		NSDictionary* params = @{ @"email": address, @"app_name": @"Strata", @"redirect_url": @"strata://signin/" };
-		[client request:@"POST" path:@"/account/signin" parameters:params completion:^(NSDictionary* response, NSError* error) {
-			self.signingIn = NO;
-			if (error) {
-				[self message:@"Couldn’t Sign In" detail:error.localizedDescription];
-				return;
-			}
-			[NSUserDefaults.standardUserDefaults setObject:[NSDate date] forKey:kSignInRequested];
-			[self message:@"Check your email" detail:@"Open the Micro.blog sign-in link on this Mac. You can keep writing while you wait."];
-		}];
-	}];
-}
+	MBSignIn* attempt = [[MBSignIn alloc] initWithClient:[[MBClient alloc] initWithCredentials:nil]];
+	if (!attempt.authorizationURL) {
+		[self message:@"Couldn’t Sign In" detail:@"Unable to start a new sign-in request. Please try again."];
+		return;
+	}
 
-- (void) application:(NSApplication *)application openURLs:(NSArray *)urls
-{
-	NSURL* url = urls.firstObject;
-	if (!self.main) {
-		self.launchURL = url;
-		return;
-	}
-	NSString* code = [MBClient codeFromURL:url];
-	NSDate* requested = [NSUserDefaults.standardUserDefaults objectForKey:kSignInRequested];
-	if (self.signingIn || !code || !requested || requested.timeIntervalSinceNow < -3600) {
-		return;
-	}
-	[self.main showWindow:nil];
 	self.signingIn = YES;
-	MBClient* client = [[MBClient alloc] initWithCredentials:nil];
-	[client request:@"POST" path:@"/account/verify" parameters:@{ @"token": code } completion:^(NSDictionary* response, NSError* error) {
+	ASWebAuthenticationSessionCompletionHandler handler = ^(NSURL* url, NSError* error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			self.authSession = nil;
+			if (error || !url) {
+				self.signingIn = NO;
+				if (![error.domain isEqual:ASWebAuthenticationSessionErrorDomain] || error.code != ASWebAuthenticationSessionErrorCodeCanceledLogin) {
+					[self message:@"Couldn’t Sign In" detail:@"Micro.blog sign-in didn’t finish. Please try again."];
+				}
+				return;
+			}
+			[attempt finishWithURL:url completion:^(NSDictionary* credentials, NSError* error) {
+				self.signingIn = NO;
+				[self.main showWindow:nil];
+				if (error) {
+					[self message:@"Couldn’t Sign In" detail:error.localizedDescription];
+				}
+				else if (self.client && ![self.client.username isEqual:credentials[@"username"]]) {
+					[self message:@"Different Micro.blog account" detail:@"Sign out before connecting another account."];
+				}
+				else {
+					[self requestKeyForClient:[[MBClient alloc] initWithCredentials:credentials]];
+				}
+			}];
+		});
+	};
+	if (@available(macOS 14.4, *)) {
+		ASWebAuthenticationSessionCallback* callback = [ASWebAuthenticationSessionCallback callbackWithCustomScheme:@"strata"];
+		self.authSession = [[ASWebAuthenticationSession alloc] initWithURL:attempt.authorizationURL callback:callback completionHandler:handler];
+	}
+	else {
+		self.authSession = [[ASWebAuthenticationSession alloc] initWithURL:attempt.authorizationURL callbackURLScheme:@"strata" completionHandler:handler];
+	}
+	self.authSession.presentationContextProvider = self;
+	if (![self.authSession start]) {
+		self.authSession = nil;
 		self.signingIn = NO;
-		NSString* username = response[@"username"];
-		NSString* token = response[@"token"];
-		if (![username isKindOfClass:NSString.class] || !username.length || ![token isKindOfClass:NSString.class] || !token.length) {
-			[self message:@"Couldn’t Sign In" detail:error.localizedDescription ?: @"Request a new sign-in link and try again."];
+		[self message:@"Couldn’t Sign In" detail:@"Unable to open the browser. Please try again."];
+	}
+}
+
+- (NSString *) pendingUsername
+{
+	return self.pendingClient.username;
+}
+
+- (NSError *) saveSecretKey:(NSString *)key forUsername:(NSString *)username
+{
+	MBClient* account = self.client ?: self.pendingClient;
+	if (![username isEqual:account.username] || self.signingIn || self.main.window.attachedSheet) {
+		return [MBClient errorWithMessage:@"Finish signing in before saving your secret key."];
+	}
+	return [self saveSecretKey:key forClient:account];
+}
+
+- (NSError *) saveSecretKey:(NSString *)key forClient:(MBClient *)account
+{
+	NSString* cleaned = [MBNote cleanKey:key];
+	if (!cleaned) {
+		return [MBClient errorWithMessage:@"Enter the full key from Notes settings, including all 64 hexadecimal digits."];
+	}
+	if (self.main.store.username.length && ![self.main.store.username isEqual:account.username]) {
+		return [MBClient errorWithMessage:@"Sign out before connecting another account."];
+	}
+	MBClient* client = [account clientWithSecretKey:cleaned];
+	if (![client saveCredentials]) {
+		return [MBClient errorWithMessage:@"Couldn’t save your key to the Keychain. Your notes remain on this Mac."];
+	}
+	BOOL restore = !self.main.store.username.length && !self.main.store.notes.count;
+	if (!self.main.store.username.length && ![self.main.store connectAccount:client.username]) {
+		[MBClient removeCredentials];
+		return [MBClient errorWithMessage:@"Couldn’t save notes. Check available disk space and try again."];
+	}
+	self.pendingClient = nil;
+	self.client = client;
+	if (restore) {
+		[self.main restoreSession];
+	}
+	[self startSync];
+	return nil;
+}
+
+- (void) requestKeyForClient:(MBClient *)account
+{
+	// Reauthorization should keep the key already in use on this Mac.
+	if (self.client && [self.client.username isEqual:account.username]) {
+		[self finishSignInForClient:account key:self.client.secretKey];
+		return;
+	}
+	self.pendingClient = account;
+	self.signingIn = YES;
+	[account fetchCloudKeysWithCompletion:^(NSArray* keys) {
+		if (self.pendingClient != account) {
 			return;
 		}
-		[NSUserDefaults.standardUserDefaults removeObjectForKey:kSignInRequested];
-		if (self.client && ![self.client.username isEqual:username]) {
-			[self message:@"Different Micro.blog account" detail:@"Sign out before connecting another account."];
-			return;
+		self.signingIn = NO;
+		// The shared Setting records have no Micro.blog username. Don't guess between distinct keys.
+		NSMutableSet* candidates = [NSMutableSet set];
+		for (NSString* value in keys) {
+			NSString* key = [MBNote cleanKey:value];
+			if (key) {
+				[candidates addObject:key.lowercaseString];
+			}
 		}
-		NSMutableDictionary* credentials = [@{ @"username": username, @"token": token } mutableCopy];
-		if ([response[@"plan"] isKindOfClass:NSString.class]) {
-			credentials[@"plan"] = response[@"plan"];
-		}
-		[self requestKeyForCredentials:credentials];
+		[self finishSignInForClient:account key:candidates.count == 1 ? candidates.anyObject : nil];
 	}];
 }
 
-- (void) changeKey:(id)sender
+- (void) finishSignInForClient:(MBClient *)account key:(NSString *)key
 {
-	[self.main showWindow:nil];
-	[self requestKeyForCredentials:[MBClient savedCredentials]];
-}
-
-- (void) requestKeyForCredentials:(NSDictionary *)credentials
-{
-	if (!credentials) {
-		[self message:@"Couldn’t read Keychain" detail:@"Sign in again to continue syncing."];
+	if (key) {
+		NSError* error = [self saveSecretKey:key forClient:account];
+		if (error) {
+			[self.main updateStatus];
+			[self.main.window presentError:error];
+		}
 		return;
 	}
-	NSAlert* alert = [[NSAlert alloc] init];
-	alert.messageText = [NSString stringWithFormat:@"Sync notes with @%@?", credentials[@"username"]];
-	alert.informativeText = @"Enter your Micro.blog Notes secret key. Strata will upload notes created on this Mac to this account and keep a local copy. Your key stays in Keychain.";
-	NSSecureTextField* field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];
-	field.placeholderString = @"Secret key (mkey…)";
-	alert.accessoryView = field;
-	[alert addButtonWithTitle:@"Sync Notes"];
-	[alert addButtonWithTitle:@"Cancel"];
-	[alert addButtonWithTitle:@"Find My Key…"];
-	alert.window.initialFirstResponder = field;
-	[alert beginSheetModalForWindow:self.main.window completionHandler:^(NSModalResponse result) {
-		if (result == NSAlertThirdButtonReturn) {
-			[self openSettings:nil];
-			[self requestKeyForCredentials:credentials];
+	// Keep a verified first sign-in in memory so setup can resume in Settings.
+	[self.main updateStatus];
+	MBNotesKeyPanel* panel = [[MBNotesKeyPanel alloc] initWithUsername:account.username];
+	[self.main.window beginSheet:panel completionHandler:^(NSModalResponse result) {
+		if (result != NSModalResponseOK || !panel.secretKey) {
+			return;
 		}
-		else if (result == NSAlertFirstButtonReturn) {
-			NSString* key = [MBNote cleanKey:field.stringValue];
-			if (!key) {
-				[self message:@"Check your secret key" detail:@"Use the full key from Micro.blog’s Notes settings, including all 64 hexadecimal digits."];
-				[self requestKeyForCredentials:credentials];
-				return;
-			}
-			NSMutableDictionary* info = [credentials mutableCopy];
-			info[@"key"] = key;
-			MBClient* client = [[MBClient alloc] initWithCredentials:info];
-			if (![client saveCredentials]) {
-				[self message:@"Couldn’t save to Keychain" detail:@"Your notes remain on this Mac. Sign in again to retry."];
-				return;
-			}
-			if (!self.client && ![self.main.store connectAccount:client.username]) {
-				[MBClient removeCredentials];
-				[self message:@"Couldn’t save notes" detail:@"Check available disk space and try again."];
-				return;
-			}
-			self.client = client;
-			[self startSync];
+		NSError* error = [self saveSecretKey:panel.secretKey forClient:account];
+		if (error) {
+			[self.main.window presentError:error];
 		}
 	}];
 }
 
 - (void) signOut:(id)sender
 {
+	if (!self.client) {
+		self.pendingClient = nil;
+		self.signingIn = NO;
+		[self.main updateStatus];
+		return;
+	}
 	[self.main showWindow:nil];
 	NSAlert* alert = [[NSAlert alloc] init];
 	alert.messageText = [NSString stringWithFormat:@"Sign out of @%@?", self.client.username];
@@ -357,10 +592,9 @@ static NSString* const kSignInRequested = @"SignInRequested";
 			return;
 		}
 		if (![self.main.store flush] || ![MBClient removeCredentials]) {
-			[self message:@"Couldn’t Sign Out" detail:@"Check disk space and Keychain access and try again."];
+			[self message:@"Couldn’t Sign Out" detail:@"Check your available disk space and access to the Keychain, then try again."];
 			return;
 		}
-		[NSUserDefaults.standardUserDefaults removeObjectForKey:kSignInRequested];
 		[self.main.sync stop];
 		[self.main closeEditors];
 		[self.main close];

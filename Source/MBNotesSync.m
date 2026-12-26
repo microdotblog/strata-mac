@@ -5,12 +5,20 @@
 @property (strong) MBClient* client;
 @property (strong) NSTimer* refreshTimer;
 @property (strong) NSTimer* saveTimer;
+@property (copy) void (^pendingCompletion)(void);
+@property (assign) BOOL refreshAfterWrite;
 @property (strong) NSArray* notebooks;
 @property (strong) NSMutableArray* incoming;
 @property (strong) NSMutableSet* incomingIDs;
+@property (strong) NSMutableSet* unreadableIDs;
+@property (strong) NSMutableSet* unreadableDigests;
+@property (assign) BOOL decryptedNote;
+@property (assign) NSUInteger decryptionFailures;
+@property (copy) NSString* warning;
 @property (assign) BOOL stopped;
 @property (assign) BOOL ready;
 @property (assign) BOOL busy;
+@property (assign) BOOL savingDraft;
 @property (strong) NSError* error;
 @end
 
@@ -26,28 +34,210 @@
 	return self;
 }
 
+- (NSString *) secretKeyPreview
+{
+	NSString* key = self.client.secretKey;
+	return key.length > 8 ? [[key substringToIndex:8] stringByAppendingString:@"…"] : nil;
+}
+
 - (void) start
 {
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleSave:) name:MBNotesEdited object:self.store];
 	__weak typeof(self) weak_self = self;
 	self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:120 repeats:YES block:^(NSTimer* timer) {
-		[weak_self refresh];
+		[weak_self refreshAutomatically];
 	}];
-	[self refresh];
+	[self refreshAutomatically];
 }
 
 - (void) stop
 {
 	self.stopped = YES;
+	self.pendingCompletion = nil;
 	self.ready = NO;
 	[self.refreshTimer invalidate];
 	[self.saveTimer invalidate];
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (NSDictionary *) draftIDsFromEditURL:(NSString *)editURL
+{
+	if (![editURL isKindOfClass:NSString.class]) {
+		return nil;
+	}
+	NSURL* url = [NSURL URLWithString:editURL];
+	NSArray* parts = url.pathComponents;
+	if (![url.host isEqual:@"micro.blog"] || parts.count != 6 || ![parts[1] isEqual:@"account"] ||
+		![parts[2] isEqual:@"posts"] || ![parts[4] isEqual:@"edit"]) {
+		return nil;
+	}
+	NSNumber* siteID = @([parts[3] longLongValue]);
+	NSNumber* postID = @([parts[5] longLongValue]);
+	if (siteID.longLongValue <= 0 || postID.longLongValue <= 0 ||
+		![siteID.stringValue isEqual:parts[3]] || ![postID.stringValue isEqual:parts[5]]) {
+		return nil;
+	}
+	return @{ @"site_id": siteID, @"id": postID };
+}
+
+- (void) saveDraftPostForNote:(MBNote *)note completion:(void (^)(NSError* error))completion
+{
+	if (self.stopped || self.savingDraft || note.isDeleted || ![self.store.notes containsObject:note] ||
+		![self.client.username isEqual:self.store.username] || ![note.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+		completion([MBClient errorWithMessage:@"This note can’t be saved as a draft right now."]);
+		return;
+	}
+	NSMutableDictionary* post = [note.postProperties mutableCopy];
+	// Micro.blog sends leading @-mentions as replies even for drafts.
+	NSString* body = post[@"content"];
+	if ([body hasPrefix:@"@"]) {
+		post[@"content"] = [@"&#64;" stringByAppendingString:[body substringFromIndex:1]];
+	}
+	self.savingDraft = YES;
+	void (^finish)(NSError*) = ^(NSError* error) {
+		self.savingDraft = NO;
+		if (!self.stopped) {
+			completion(error);
+			[self completePendingWritesIfIdle];
+		}
+	};
+	void (^create)(void) = ^{
+		// Omit mp-destination to use the default blog for new drafts only.
+		NSDictionary* params = @{ @"h": @"entry", @"mp-channel": @"default", @"post-status": @"draft",
+			@"name": post[@"name"], @"content": post[@"content"] };
+		[self.client request:@"POST" path:@"/micropub" parameters:params completion:^(NSDictionary* response, NSError* error) {
+			if (self.stopped || error || note.isDeleted || ![self.store.notes containsObject:note]) {
+				finish(error);
+				return;
+			}
+			if (![self draftIDsFromEditURL:response[@"edit"]]) {
+				finish([MBClient errorWithMessage:@"Couldn’t identify the saved draft. Check Drafts before trying again."]);
+				return;
+			}
+			note.draftEditURL = response[@"edit"];
+			note.draftURL = [response[@"url"] isKindOfClass:NSString.class] ? response[@"url"] : nil;
+			finish([self.store saveNote:note] ? nil : self.store.saveError);
+		}];
+	};
+	if (!note.draftEditURL) {
+		create();
+		return;
+	}
+	NSMutableDictionary* params = [[self draftIDsFromEditURL:note.draftEditURL] mutableCopy];
+	if (!params) {
+		finish([MBClient errorWithMessage:@"Couldn’t identify the original draft."]);
+		return;
+	}
+	params[@"title"] = post[@"name"];
+	params[@"text"] = post[@"content"];
+	[self updateDraftForNote:note parameters:params completion:^(BOOL needsNewDraft, NSError* error) {
+		if (needsNewDraft && !self.stopped && !note.isDeleted && [self.store.notes containsObject:note]) {
+			// The draft was deleted or published. Never retry ambiguous failures as creates.
+			create();
+			return;
+		}
+		finish(error);
+	}];
+}
+
+- (void) updateDraftForNote:(MBNote *)note parameters:(NSMutableDictionary *)params completion:(void (^)(BOOL needsNewDraft, NSError* error))completion
+{
+	void (^update)(void) = ^{
+		// Autosave checks that the ID still belongs to a draft at write time.
+		[self.client request:@"POST" path:@"/pages/autosave" parameters:params completion:^(NSDictionary* response, NSError* error) {
+			if (!error && ![response[@"id"] isEqual:params[@"id"]]) {
+				error = [MBClient errorWithMessage:@"Micro.blog didn’t confirm the draft update."];
+			}
+			BOOL gone = [error.domain isEqual:@"Micro.blog"] && (error.code == 404 || error.code == 409);
+			completion(gone, error);
+		}];
+	};
+	if (!note.draftURL.length) {
+		update();
+		return;
+	}
+	// Autosave replaces the summary and categories, including edits made outside Strata.
+	NSString* url = [note.draftURL stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet];
+	NSString* path = [NSString stringWithFormat:@"/micropub?q=source&url=%@&mp-destination=%@", url, url];
+	[self.client request:@"GET" path:path parameters:nil completion:^(NSDictionary* response, NSError* error) {
+		if (self.stopped || note.isDeleted || ![self.store.notes containsObject:note]) {
+			completion(NO, [MBClient errorWithMessage:@"This note is no longer available."]);
+			return;
+		}
+		if (error) {
+			// A published post can have a different permalink. Check the stable ID.
+			if ([error.domain isEqual:@"Micro.blog"] && error.code == 400 && [error.localizedDescription isEqual:@"The post with the requested URL was not found."]) {
+				update();
+			}
+			else {
+				completion(NO, error);
+			}
+			return;
+		}
+		NSDictionary* properties = response[@"properties"];
+		if (![properties isKindOfClass:NSDictionary.class] || ![properties[@"uid"] isEqual:@[params[@"id"]]]) {
+			completion(NO, [MBClient errorWithMessage:@"Couldn’t verify the original draft."]);
+			return;
+		}
+		if ([properties[@"post-status"] isEqual:@[@"published"]]) {
+			completion(YES, nil);
+			return;
+		}
+		if (![properties[@"post-status"] isEqual:@[@"draft"]] || ![properties[@"category"] isKindOfClass:NSArray.class] ||
+			![properties[@"summary"] isKindOfClass:NSArray.class] || ![[properties[@"summary"] firstObject] isKindOfClass:NSString.class]) {
+			completion(NO, [MBClient errorWithMessage:@"Couldn’t read the draft details."]);
+			return;
+		}
+		params[@"categories[]"] = properties[@"category"];
+		params[@"summary"] = [properties[@"summary"] firstObject];
+		update();
+	}];
+}
+
+- (void) fetchVersionsForNote:(MBNote *)note completion:(void (^)(NSArray* items, NSError* error))completion
+{
+	NSNumber* noteID = note.noteID;
+	if (self.stopped || !noteID || note.isDeleted || ![self.store.notes containsObject:note] || ![self.client.username isEqual:self.store.username]) {
+		completion(nil, [MBClient errorWithMessage:@"This note isn’t available on Micro.blog."]);
+		return;
+	}
+	// A history read is independent of the sync queue and never merges into the store.
+	NSString* path = [NSString stringWithFormat:@"/notes/%@/versions", noteID];
+	[self.client request:@"GET" path:path parameters:nil completion:^(NSDictionary* response, NSError* error) {
+		if (self.stopped || note.isDeleted || ![note.noteID isEqual:noteID]) {
+			return;
+		}
+		NSArray* items = response[@"items"];
+		if (error || ![items isKindOfClass:NSArray.class]) {
+			completion(nil, error ?: [MBClient errorWithMessage:@"Couldn’t load note versions."]);
+			return;
+		}
+		for (NSDictionary* item in items) {
+			if (![item isKindOfClass:NSDictionary.class] || ![item[@"content_text"] isKindOfClass:NSString.class]) {
+				completion(nil, [MBClient errorWithMessage:@"Unexpected note version data."]);
+				return;
+			}
+		}
+		completion(items, nil);
+	}];
+}
+
+- (NSString *) textForVersion:(NSDictionary *)item
+{
+	NSString* text = item[@"content_text"];
+	if (self.stopped || !text.length) {
+		return self.stopped ? nil : text;
+	}
+	// The feed reports today's sharing status even for older versions. Check
+	// for Base64 long enough to contain a nonce and authentication tag.
+	NSString* trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+	NSData* data = [[NSData alloc] initWithBase64EncodedString:trimmed options:0];
+	return data.length >= 28 ? [MBNote decryptText:trimmed withKey:self.client.secretKey] : text;
+}
+
 - (BOOL) canCreateNotebook
 {
-	// Older Keychain entries lack a plan. In that case let the server decide.
+	// Older entries in the Keychain lack a plan. In that case let the server decide.
 	NSString* plan = self.client.plan;
 	return !plan || (plan.length && ![plan isEqual:@"free"] && ![plan isEqual:@"one"]);
 }
@@ -71,9 +261,15 @@
 	[self changeNotebookID:notebookID parameters:params completion:completion];
 }
 
+- (BOOL) canDeleteNotebook
+{
+	// Only the server feed counts toward keeping one notebook on Micro.blog.
+	return self.notebooks.count > 1;
+}
+
 - (void) deleteNotebookID:(NSNumber *)notebookID completion:(MBResponse)completion
 {
-	if (!notebookID || self.store.notebooks.count <= 1) {
+	if (!notebookID || !self.canDeleteNotebook) {
 		completion(nil, [MBClient errorWithMessage:@"Keep at least one notebook."]);
 		return;
 	}
@@ -83,7 +279,7 @@
 - (void) changeNotebookID:(NSNumber *)notebookID parameters:(NSDictionary *)params completion:(MBResponse)completion
 {
 	if (self.stopped || !self.ready || self.busy || ![self.client.username isEqual:self.store.username] ||
-		(notebookID && ![[self.store.notebooks valueForKey:@"id"] containsObject:notebookID])) {
+		(notebookID && (notebookID.longLongValue <= 0 || ![[self.store.notebooks valueForKey:@"id"] containsObject:notebookID]))) {
 		completion(nil, [MBClient errorWithMessage:@"Wait for sync to finish and check the notebook list before trying again."]);
 		return;
 	}
@@ -111,7 +307,7 @@
 		self.ready = NO;
 		self.busy = NO;
 		completion(response, nil);
-		[self refresh];
+		[self refreshAutomatically];
 	}];
 }
 
@@ -119,7 +315,7 @@
 {
 	[self.saveTimer invalidate];
 	__weak typeof(self) weak_self = self;
-	self.saveTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO block:^(NSTimer* timer) {
+	self.saveTimer = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:NO block:^(NSTimer* timer) {
 		[weak_self pushChanges];
 	}];
 }
@@ -134,18 +330,38 @@
 		// Reconcile an ambiguous write with the server before retrying.
 		self.ready = NO;
 	}
+	if (self.refreshAfterWrite && !self.pendingCompletion) {
+		[self refreshAutomatically];
+		return;
+	}
 	if (self.stateChanged) {
 		self.stateChanged();
 	}
+	[self completePendingWritesIfIdle];
 }
 
 - (void) refresh
 {
-	if (self.stopped || self.busy || ![self.client.username isEqual:self.store.username] || !self.client.secretKey.length) {
+	// A manual refresh also requests an immediate upload after the merge.
+	[self.saveTimer invalidate];
+	[self refreshAutomatically];
+}
+
+- (void) refreshAutomatically
+{
+	if (self.stopped || ![self.client.username isEqual:self.store.username] || !self.client.secretKey.length) {
 		return;
 	}
+	if (self.busy) {
+		// An ongoing fetch already covers activation. A write needs a fetch afterward.
+		self.refreshAfterWrite = self.incoming == nil;
+		return;
+	}
+	self.refreshAfterWrite = NO;
+	self.incoming = [NSMutableArray array];
 	self.busy = YES;
 	self.error = nil;
+	self.warning = nil;
 	if (self.stateChanged) {
 		self.stateChanged();
 	}
@@ -166,8 +382,11 @@
 			}
 		}
 		self.notebooks = items;
-		self.incoming = [NSMutableArray array];
 		self.incomingIDs = [NSMutableSet set];
+		self.unreadableIDs = [NSMutableSet set];
+		self.unreadableDigests = [NSMutableSet set];
+		self.decryptedNote = NO;
+		self.decryptionFailures = 0;
 		[self fetchNotebook:0 offset:0];
 	}];
 }
@@ -175,9 +394,24 @@
 - (void) fetchNotebook:(NSUInteger)index offset:(NSUInteger)offset
 {
 	if (index == self.notebooks.count) {
-		if (![self.store mergeNotes:self.incoming notebooks:self.notebooks]) {
+		NSUInteger skipped = self.unreadableIDs.count;
+		if (skipped && !self.decryptedNote) {
+			// Plaintext and empty notes cannot confirm that the key works.
+			NSString* message = self.decryptionFailures
+				? @"No encrypted notes could be unlocked. Check the key in Settings → Secret Key. Nothing was uploaded."
+				: @"Micro.blog returned unreadable note data. Nothing was uploaded. Try syncing again.";
+			[self finishWithError:[MBClient errorWithMessage:message]];
+			return;
+		}
+		if (![self.store mergeNotes:self.incoming notebooks:self.notebooks preservingNoteIDs:self.unreadableIDs]) {
 			[self finishWithError:self.store.saveError ?: [MBClient errorWithMessage:@"Could not save your notes."]];
 			return;
+		}
+		if (skipped) {
+			NSString* reason = self.decryptionFailures == skipped ? @"couldn’t be unlocked" : @"couldn’t be read";
+			self.warning = skipped == 1
+				? [NSString stringWithFormat:@"1 note skipped. Note %@ %@.", self.unreadableIDs.anyObject, reason]
+				: [NSString stringWithFormat:@"%lu notes skipped because they %@.", (unsigned long)skipped, reason];
 		}
 		self.ready = YES;
 		self.incoming = nil;
@@ -198,17 +432,32 @@
 			return;
 		}
 		for (NSDictionary* item in items) {
-			MBNote* note = [MBNote noteWithDictionary:item notebookID:notebook_id secretKey:self.client.secretKey];
-			if (!note) {
-				[self finishWithError:[MBClient errorWithMessage:@"Could not read your notes. Check your secret key in the Account menu."]];
+			NSNumber* noteID = [item isKindOfClass:NSDictionary.class] ? item[@"id"] : nil;
+			if (![noteID isKindOfClass:NSNumber.class] || noteID.longLongValue <= 0) {
+				[self finishWithError:[MBClient errorWithMessage:@"Micro.blog returned a note without a valid ID. Try syncing again."]];
 				return;
 			}
-			if ([self.incomingIDs containsObject:note.noteID]) {
+			if ([self.incomingIDs containsObject:noteID]) {
 				[self finishWithError:[MBClient errorWithMessage:@"Your notes changed during sync. Refresh to try again."]];
 				return;
 			}
+			[self.incomingIDs addObject:noteID];
+			MBNote* note = [MBNote noteWithDictionary:item notebookID:notebook_id secretKey:self.client.secretKey];
+			if (!note) {
+				[self.unreadableIDs addObject:noteID];
+				if ([item[@"content_text"] isKindOfClass:NSString.class]) {
+					[self.unreadableDigests addObject:[MBNote digestForText:item[@"content_text"]]];
+				}
+				NSDictionary* metadata = item[@"_microblog"];
+				if ([metadata isKindOfClass:NSDictionary.class] && [metadata[@"is_encrypted"] isEqual:@YES] && [MBNote encryptedDataFromText:item[@"content_text"]]) {
+					self.decryptionFailures++;
+				}
+				continue;
+			}
+			if (note.isEncrypted && [item[@"content_text"] length]) {
+				self.decryptedNote = YES;
+			}
 			[self.incoming addObject:note];
-			[self.incomingIDs addObject:note.noteID];
 		}
 		if (items.count == 100) {
 			[self fetchNotebook:index offset:offset + items.count];
@@ -221,23 +470,103 @@
 
 - (void) pushChanges
 {
+	[self.saveTimer invalidate];
 	if (!self.busy && !self.stopped && self.ready) {
 		self.busy = YES;
 		[self sendNextNote];
 	}
 }
 
+- (BOOL) pushPendingChangesWithCompletion:(void (^)(void))completion
+{
+	if (self.stopped) {
+		return NO;
+	}
+	[self.saveTimer invalidate];
+	BOOL pending = self.nextPendingNote || self.nextPendingNotebook;
+	if (pending && !self.busy) {
+		if (self.ready) {
+			[self pushChanges];
+		}
+		else {
+			// Reconcile a failed or unconfirmed write before uploading again.
+			[self refreshAutomatically];
+		}
+	}
+	// A read-only refresh shouldn't hold up quitting.
+	if (!self.savingDraft && (!self.busy || (self.incoming && !pending))) {
+		return NO;
+	}
+	if (completion) {
+		self.pendingCompletion = completion;
+	}
+	return YES;
+}
+
+- (void) completePendingWritesIfIdle
+{
+	if (self.pendingCompletion && !self.busy && !self.savingDraft) {
+		void (^completion)(void) = self.pendingCompletion;
+		self.pendingCompletion = nil;
+		completion();
+	}
+}
+
+- (BOOL) isNoteUnreadable:(MBNote *)note
+{
+	if (note.noteID) {
+		return [self.unreadableIDs containsObject:note.noteID];
+	}
+	// A create whose response was lost may already be one of the skipped notes.
+	return note.pendingCreate && self.unreadableDigests.count && [self.unreadableDigests containsObject:[MBNote digestForText:note.pendingCreate]];
+}
+
+- (MBNote *) nextPendingNote
+{
+	for (MBNote* note in self.store.notes) {
+		// A fetch or a previous upload can finish while the user is still typing.
+		if (self.saveTimer.valid && note.needsSync && !note.isDeleted) {
+			continue;
+		}
+		if ([self isNoteUnreadable:note]) {
+			continue;
+		}
+		if (note.notebookID.longLongValue >= 0 && (note.needsSync || note.hasPendingMove) && (note.noteID || note.text.length || note.pendingCreate)) {
+			return note;
+		}
+	}
+	return nil;
+}
+
+- (NSDictionary *) nextPendingNotebook
+{
+	if (self.canCreateNotebook && !self.store.saveError) {
+		for (NSDictionary* book in self.store.notebooks) {
+			if ([book[@"id"] longLongValue] < 0) {
+				return book;
+			}
+		}
+	}
+	return nil;
+}
+
 - (void) sendNextNote
 {
 	// Serialize saves, including changes made while a new note is getting its server ID.
-	MBNote* next = nil;
-	for (MBNote* note in self.store.notes) {
-		if (note.needsSync && (note.noteID || note.text.length || note.pendingCreate)) {
-			next = note;
-			break;
-		}
-	}
+	MBNote* next = self.nextPendingNote;
 	if (!next) {
+		// Create imported folders after other saves, then refresh before sending
+		// the imported notes. Never send a temporary ID or use the default book.
+		NSDictionary* book = self.nextPendingNotebook;
+		if (book) {
+			self.busy = NO;
+			[self saveNotebookID:nil name:book[@"title"] colors:nil completion:^(NSDictionary* response, NSError* error) {
+				if (!error) {
+					[self.store replaceLocalNotebookID:book[@"id"] withID:response[@"id"]];
+				}
+			}];
+			return;
+		}
 		[self finishWithError:nil];
 		return;
 	}
@@ -264,10 +593,68 @@
 		return;
 	}
 
+	if (next.hasPendingMove && !next.needsSync && next.noteID) {
+		[self moveSavedNote:next];
+		return;
+	}
+	[self postNote:next sharing:nil serverText:nil completion:nil];
+}
+
+- (void) moveSavedNote:(MBNote *)note
+{
+	// POST /notes requires text even for a move. Reuse the exact server bytes
+	// so we don't create a new encrypted version or upload a local file edit.
+	NSString* path = [NSString stringWithFormat:@"/notes/%@", note.noteID];
+	[self.client request:@"GET" path:path parameters:nil completion:^(NSDictionary* response, NSError* error) {
+		if (self.stopped) {
+			return;
+		}
+		MBNote* remote = [MBNote noteWithDictionary:response notebookID:nil secretKey:self.client.secretKey];
+		if (error || ![remote.noteID isEqual:note.noteID]) {
+			[self finishWithError:error ?: [MBClient errorWithMessage:@"Couldn’t load the note to move it."]];
+			return;
+		}
+		if (![remote.serverDigest isEqual:note.serverDigest] || remote.isEncrypted != note.isEncrypted || remote.isShared != note.isShared) {
+			// Merge edits from another device before retrying the move.
+			self.busy = NO;
+			[self refreshAutomatically];
+			return;
+		}
+		if (note.needsSync || note.isDeleted) {
+			[self sendNextNote];
+			return;
+		}
+		[self postNote:note sharing:nil serverText:response[@"content_text"] completion:nil];
+	}];
+}
+
+- (void) setShared:(BOOL)shared forNote:(MBNote *)note completion:(void (^)(NSError* error))completion
+{
+	if (self.stopped || !self.ready || self.busy || !note.noteID || [self isNoteUnreadable:note] || note.isDeleted || note.isShared == shared ||
+		(shared && !note.text.length) || ![self.store.notes containsObject:note] || ![self.client.username isEqual:self.store.username]) {
+		completion([MBClient errorWithMessage:@"Sync your notes and check the sharing status before trying again."]);
+		return;
+	}
+	self.busy = YES;
+	if (self.stateChanged) {
+		self.stateChanged();
+	}
+	[self postNote:note sharing:@(shared) serverText:nil completion:completion];
+}
+
+- (void) postNote:(MBNote *)next sharing:(NSNumber *)sharing serverText:(NSString *)serverText completion:(void (^)(NSError* error))completion
+{
+	// Only an explicit sharing command may change encryption. Keep the live
+	// note in its last confirmed state until the server acknowledges the change.
+	BOOL encrypted = sharing ? !sharing.boolValue : next.isEncrypted;
 	NSString* original = next.text;
-	NSString* text = next.isEncrypted ? [MBNote encryptText:original withKey:self.client.secretKey] : original;
+	NSString* text = serverText ?: (encrypted ? [MBNote encryptText:original withKey:self.client.secretKey] : original);
 	if (!text) {
-		[self finishWithError:[MBClient errorWithMessage:@"Could not encrypt this note. Check your secret key."]];
+		NSError* error = [MBClient errorWithMessage:@"Could not encrypt this note. Check your secret key."];
+		[self finishWithError:error];
+		if (completion) {
+			completion(error);
+		}
 		return;
 	}
 	if (!next.noteID) {
@@ -277,42 +664,50 @@
 			return;
 		}
 	}
-	NSMutableDictionary* args = [@{ @"text": text, @"is_encrypted": @(next.isEncrypted) } mutableCopy];
+	NSMutableDictionary* args = [@{ @"text": text, @"is_encrypted": @(encrypted) } mutableCopy];
+	if (sharing) {
+		args[sharing.boolValue ? @"is_sharing" : @"is_unsharing"] = @YES;
+	}
 	if (next.notebookID) {
 		args[@"notebook_id"] = next.notebookID;
 	}
 	if (next.noteID) {
 		args[@"id"] = next.noteID;
 	}
-	NSNumber* notebook_id = next.notebookID ?: [self defaultNotebookID];
+	NSNumber* notebook_id = next.notebookID ?: self.store.defaultNotebookID;
 	[self.client request:@"POST" path:@"/notes" parameters:args completion:^(NSDictionary* response, NSError* error) {
 		if (self.stopped) {
 			return;
 		}
 		MBNote* saved = [MBNote noteWithDictionary:response notebookID:notebook_id secretKey:self.client.secretKey];
-		if (!saved || ![saved.text isEqual:original] || (next.noteID && ![saved.noteID isEqual:next.noteID])) {
-			[self finishWithError:error ?: [MBClient errorWithMessage:@"Could not confirm the saved note."]];
-			return;
+		BOOL matches = serverText ? [response[@"content_text"] isEqual:serverText] : [saved.text isEqual:original];
+		if (!saved || !matches || (next.noteID && ![saved.noteID isEqual:next.noteID]) ||
+			saved.isEncrypted != encrypted || saved.isShared != (sharing ? sharing.boolValue : next.isShared) ||
+			(sharing && (![response[@"_microblog"][@"is_shared"] isEqual:sharing] || (sharing.boolValue && !saved.sharedLink)))) {
+			error = error ?: [MBClient errorWithMessage:@"Could not confirm the saved note. Sync to check its status."];
 		}
-		next.needsSync = next.isDeleted || (!next.hasExternalEdit && ![next.text isEqual:original]);
-		[next applyServerNote:saved];
-		if (![self.store saveNote:next]) {
-			[self finishWithError:self.store.saveError];
-			return;
+		if (!error) {
+			BOOL changed = ![next.text isEqual:original];
+			if (sharing && !changed) {
+				next.hasExternalEdit = NO;
+			}
+			next.needsSync = next.isDeleted || (!next.hasExternalEdit && changed);
+			[next applyServerNote:saved];
+			if (![self.store saveNote:next]) {
+				error = self.store.saveError;
+			}
+			[self.store notifyChange:next];
 		}
-		[self.store notifyChange:next];
-		[self sendNextNote];
+		if (error) {
+			[self finishWithError:error];
+		}
+		else {
+			[self sendNextNote];
+		}
+		if (completion) {
+			completion(error);
+		}
 	}];
-}
-
-- (NSNumber *) defaultNotebookID
-{
-	for (NSDictionary* item in self.notebooks) {
-		if ([item[@"title"] isEqual:@"Notebook"]) {
-			return item[@"id"];
-		}
-	}
-	return self.notebooks.firstObject[@"id"];
 }
 
 @end

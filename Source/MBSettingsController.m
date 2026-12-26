@@ -1,9 +1,36 @@
 #import "MBSettingsController.h"
 #import "MBNotesController.h"
 #import "MBAppDelegate.h"
+#import "MBNotesKeyPanel.h"
+#import "MBEditorPreferences.h"
+#import "NSMenuItem+RSCore.h"
 
-@interface MBSettingsController ()
+static NSString* const GeneralPane = @"General";
+static NSString* const NotebooksPane = @"Notebooks";
+static NSString* const SecretKeyPane = @"Secret Key";
+
+@interface MBSettingsController () <NSToolbarDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @property (weak) MBNotesController* main;
+@property (weak) MBAppDelegate* app;
+@property (strong) NSView* generalPane;
+@property (strong) NSPopUpButton* fontFamily;
+@property (strong) NSPopUpButton* fontSize;
+@property (strong) NSPopUpButton* lineSpacing;
+@property (strong) NSPopUpButton* editorWidth;
+@property (strong) NSView* notebooksPane;
+@property (strong) NSView* keyPane;
+@property (copy) NSString* keyUsername;
+@property (strong) NSTextField* keyAccount;
+@property (strong) NSTextField* keyDetail;
+@property (strong) NSTextField* keyPreview;
+@property (strong) NSButton* editKeyButton;
+@property (strong) NSButton* cancelKeyButton;
+@property (assign) BOOL editingKey;
+@property (strong) NSSecureTextField* keyField;
+@property (strong) NSLayoutConstraint* keyFieldHeight;
+@property (strong) NSTextField* keyStatus;
+@property (strong) NSButton* saveKeyButton;
+@property (strong) NSButton* findKeyButton;
 @property (strong) NSTableView* table;
 @property (strong) NSTextField* account;
 @property (strong) NSTextField* status;
@@ -12,6 +39,8 @@
 @property (strong) NSButton* deleteButton;
 @property (strong) NSButton* retryButton;
 @property (strong) NSStackView* signedOut;
+@property (strong) NSTextField* setupMessage;
+@property (strong) NSButton* setupButton;
 @property (copy) NSArray* items;
 @property (strong) NSCountedSet* counts;
 @property (strong) NSNumber* createdID;
@@ -26,12 +55,348 @@
 	self = [super initWithWindow:window];
 	if (self) {
 		_main = main;
+		_app = (MBAppDelegate *)NSApp.delegate;
 		window.title = @"Settings";
 		window.releasedWhenClosed = NO;
-		[window center];
+		window.delegate = self;
+		window.toolbarStyle = NSWindowToolbarStylePreference;
+		NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"StrataSettings"];
+		toolbar.delegate = self;
+		toolbar.displayMode = NSToolbarDisplayModeIconAndLabel;
+		window.toolbar = toolbar;
+		toolbar.selectedItemIdentifier = GeneralPane;
+		self.notebooksPane = window.contentView;
 		[self setupNotebooks];
+		[self setupSecretKey];
+		[self setupGeneral];
+		[self displayPane:self.generalPane];
+		[window center];
 	}
 	return self;
+}
+
+- (NSArray *) toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar
+{
+	return @[GeneralPane, NotebooksPane, SecretKeyPane];
+}
+
+- (NSArray *) toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar
+{
+	return [self toolbarDefaultItemIdentifiers:toolbar];
+}
+
+- (NSArray *) toolbarSelectableItemIdentifiers:(NSToolbar *)toolbar
+{
+	return [self toolbarDefaultItemIdentifiers:toolbar];
+}
+
+- (NSToolbarItem *) toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier willBeInsertedIntoToolbar:(BOOL)flag
+{
+	BOOL key = [identifier isEqual:SecretKeyPane];
+	BOOL general = [identifier isEqual:GeneralPane];
+	NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
+	item.label = identifier;
+	item.image = [NSImage imageWithSystemSymbolName:general ? @"gearshape" : (key ? @"key" : @"books.vertical") accessibilityDescription:identifier];
+	item.target = self;
+	item.action = general ? @selector(showGeneral:) : (key ? @selector(showSecretKey:) : @selector(showNotebooks:));
+	return item;
+}
+
+- (void) showGeneral:(id)sender
+{
+	[self showPane:self.generalPane identifier:GeneralPane];
+}
+
+- (void) showNotebooks:(id)sender
+{
+	[self showPane:self.notebooksPane identifier:NotebooksPane];
+}
+
+- (void) showSecretKey:(id)sender
+{
+	[self showPane:self.keyPane identifier:SecretKeyPane];
+}
+
+- (void) showPane:(NSView *)pane identifier:(NSString *)identifier
+{
+	NSWindow* window = self.window;
+	if (window.attachedSheet) {
+		[window makeKeyAndOrderFront:nil];
+		return;
+	}
+	window.toolbar.selectedItemIdentifier = identifier;
+	if (window.contentView != pane) {
+		[window makeFirstResponder:nil];
+		[self resetKeyEditor];
+		if (pane == self.keyPane) {
+			[self updateKeyStatus];
+		}
+		[self displayPane:pane];
+	}
+	[self showWindow:nil];
+	if (pane == self.keyPane && self.keyField.enabled) {
+		[window makeFirstResponder:self.keyField];
+	}
+}
+
+- (void) displayPane:(NSView *)pane
+{
+	NSWindow* window = self.window;
+	CGFloat height = pane == self.keyPane && !self.keyPreview.hidden ? 200 : 272;
+	CGFloat delta = (pane == self.keyPane ? height : pane.frame.size.height) - window.contentView.frame.size.height;
+	BOOL switchingPanes = window.contentView != pane;
+	if (switchingPanes) {
+		window.contentView = pane;
+	}
+	if (delta != 0) {
+		NSRect frame = window.frame;
+		frame.origin.y -= delta;
+		frame.size.height += delta;
+		BOOL animate = switchingPanes && window.visible && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+		[window setFrame:frame display:YES animate:animate];
+	}
+}
+
+- (void) windowWillClose:(NSNotification *)notification
+{
+	[self resetKeyEditor];
+}
+
+- (void) resetKeyEditor
+{
+	[self.keyField abortEditing];
+	self.keyField.stringValue = @"";
+	self.editingKey = NO;
+}
+
+- (NSPopUpButton *) preferencePopup:(NSString *)label
+{
+	NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+	[popup setAccessibilityLabel:label];
+	popup.target = self;
+	popup.action = @selector(changeEditorPreferences:);
+	return popup;
+}
+
+- (void) setupGeneral
+{
+	self.generalPane = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 490, 254)];
+	NSTextField* title = [NSTextField labelWithString:@"Editor"];
+	title.font = [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold];
+	self.fontFamily = [self preferencePopup:@"Font"];
+	[self.fontFamily addItemWithTitle:@"System Font"];
+	[self.fontFamily.menu addItem:NSMenuItem.separatorItem];
+	[self.fontFamily addItemsWithTitles:[NSFontManager.sharedFontManager.availableFontFamilies sortedArrayUsingSelector:@selector(localizedStandardCompare:)]];
+	self.fontSize = [self preferencePopup:@"Font size"];
+	for (NSInteger size = 10; size <= 36; size++) {
+		[self.fontSize addItemWithTitle:[NSString stringWithFormat:@"%ld pt", (long)size]];
+		self.fontSize.lastItem.tag = size;
+	}
+	self.lineSpacing = [self preferencePopup:@"Line spacing"];
+	for (NSInteger spacing = 0; spacing <= 8; spacing += 2) {
+		[self.lineSpacing addItemWithTitle:spacing ? [NSString stringWithFormat:@"+%ld pt", (long)spacing] : @"Default"];
+		self.lineSpacing.lastItem.tag = spacing;
+	}
+	self.editorWidth = [self preferencePopup:@"Editor width"];
+	[self.editorWidth addItemsWithTitles:@[@"Full Width", @"Narrow", @"Medium", @"Wide"]];
+	[self.editorWidth itemAtIndex:1].tag = 540;
+	[self.editorWidth itemAtIndex:2].tag = 680;
+	[self.editorWidth itemAtIndex:3].tag = 840;
+	[self displayPreferences:MBEditorPreferences.current];
+	NSGridView* grid = [NSGridView gridViewWithViews:@[
+		@[[NSTextField labelWithString:@"Font:"], self.fontFamily],
+		@[[NSTextField labelWithString:@"Font size:"], self.fontSize],
+		@[[NSTextField labelWithString:@"Line spacing:"], self.lineSpacing],
+		@[[NSTextField labelWithString:@"Editor width:"], self.editorWidth]
+	]];
+	grid.rowSpacing = 14;
+	grid.columnSpacing = 12;
+	grid.yPlacement = NSGridCellPlacementCenter;
+	[grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+	[grid columnAtIndex:1].width = 232;
+	NSButton* reset = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(resetEditorPreferences:)];
+	for (NSView* view in @[title, grid, reset]) {
+		view.translatesAutoresizingMaskIntoConstraints = NO;
+		[self.generalPane addSubview:view];
+	}
+	[NSLayoutConstraint activateConstraints:@[
+		[title.leadingAnchor constraintEqualToAnchor:self.generalPane.leadingAnchor constant:20],
+		[title.topAnchor constraintEqualToAnchor:self.generalPane.topAnchor constant:16],
+		[grid.centerXAnchor constraintEqualToAnchor:self.generalPane.centerXAnchor],
+		[grid.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:18],
+		[reset.trailingAnchor constraintEqualToAnchor:self.generalPane.trailingAnchor constant:-20],
+		[reset.bottomAnchor constraintEqualToAnchor:self.generalPane.bottomAnchor constant:-18]
+	]];
+}
+
+- (void) displayPreferences:(MBEditorPreferences *)preferences
+{
+	[self.fontFamily selectItemWithTitle:preferences.fontFamily ?: @"System Font"];
+	[self.fontSize selectItemWithTag:preferences.fontSize];
+	[self.lineSpacing selectItemWithTag:preferences.lineSpacing];
+	[self.editorWidth selectItemWithTag:preferences.editorWidth];
+}
+
+- (void) changeEditorPreferences:(id)sender
+{
+	MBEditorPreferences* preferences = [MBEditorPreferences new];
+	preferences.fontFamily = self.fontFamily.indexOfSelectedItem > 0 ? self.fontFamily.titleOfSelectedItem : nil;
+	preferences.fontSize = self.fontSize.selectedTag;
+	preferences.lineSpacing = self.lineSpacing.selectedTag;
+	preferences.editorWidth = self.editorWidth.selectedTag;
+	[preferences save];
+}
+
+- (void) resetEditorPreferences:(id)sender
+{
+	MBEditorPreferences* preferences = [MBEditorPreferences new];
+	[self displayPreferences:preferences];
+	[preferences save];
+}
+
+- (void) setupSecretKey
+{
+	self.keyPane = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 490, 272)];
+	NSTextField* title = [NSTextField labelWithString:@"Secret Key"];
+	title.font = [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold];
+	self.keyAccount = [NSTextField labelWithString:@""];
+	self.keyAccount.textColor = NSColor.secondaryLabelColor;
+	self.keyAccount.lineBreakMode = NSLineBreakByTruncatingTail;
+	self.keyDetail = [NSTextField wrappingLabelWithString:@""];
+	self.keyPreview = [NSTextField labelWithString:@""];
+	self.keyPreview.font = [NSFont monospacedSystemFontOfSize:15 weight:NSFontWeightRegular];
+	[self.keyPreview setAccessibilityLabel:@"Saved secret key prefix"];
+	self.editKeyButton = [NSButton buttonWithTitle:@"Edit" target:self action:@selector(editKey:)];
+	self.cancelKeyButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelKeyEdit:)];
+	self.cancelKeyButton.keyEquivalent = @"\x1b";
+	self.keyField = [MBNotesKeyPanel secretKeyField];
+	self.keyFieldHeight = [self.keyField.heightAnchor constraintEqualToConstant:84];
+	self.keyField.delegate = self;
+	self.keyField.target = self;
+	self.keyField.action = @selector(saveKey:);
+	self.keyStatus = [NSTextField wrappingLabelWithString:@""];
+	self.keyStatus.font = [NSFont systemFontOfSize:12];
+	self.keyStatus.maximumNumberOfLines = 2;
+	self.findKeyButton = [MBNotesKeyPanel findKeyButton];
+	self.saveKeyButton = [NSButton buttonWithTitle:@"Save & Sync" target:self action:@selector(saveKey:)];
+	NSView* pane = self.keyPane;
+	for (NSView* view in @[title, self.keyAccount, self.keyDetail, self.keyPreview, self.editKeyButton,
+		self.keyField, self.keyStatus, self.findKeyButton, self.cancelKeyButton, self.saveKeyButton]) {
+		view.translatesAutoresizingMaskIntoConstraints = NO;
+		[pane addSubview:view];
+	}
+	[NSLayoutConstraint activateConstraints:@[
+		[title.topAnchor constraintEqualToAnchor:pane.topAnchor constant:16],
+		[title.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor constant:20],
+		[self.keyAccount.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor constant:-20],
+		[self.keyAccount.leadingAnchor constraintGreaterThanOrEqualToAnchor:title.trailingAnchor constant:12],
+		[self.keyAccount.firstBaselineAnchor constraintEqualToAnchor:title.firstBaselineAnchor],
+		[self.keyDetail.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
+		[self.keyDetail.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.keyDetail.trailingAnchor constraintEqualToAnchor:self.keyAccount.trailingAnchor],
+		[self.keyField.topAnchor constraintEqualToAnchor:self.keyDetail.bottomAnchor constant:12],
+		[self.keyField.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.keyField.trailingAnchor constraintEqualToAnchor:self.keyAccount.trailingAnchor],
+		self.keyFieldHeight,
+		[self.keyPreview.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.keyPreview.centerYAnchor constraintEqualToAnchor:self.keyField.centerYAnchor],
+		[self.editKeyButton.leadingAnchor constraintEqualToAnchor:self.keyPreview.trailingAnchor constant:12],
+		[self.editKeyButton.centerYAnchor constraintEqualToAnchor:self.keyPreview.centerYAnchor],
+		[self.keyStatus.topAnchor constraintEqualToAnchor:self.keyField.bottomAnchor constant:8],
+		[self.keyStatus.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.keyStatus.trailingAnchor constraintEqualToAnchor:self.keyAccount.trailingAnchor],
+		[self.saveKeyButton.trailingAnchor constraintEqualToAnchor:self.keyAccount.trailingAnchor],
+		[self.saveKeyButton.bottomAnchor constraintEqualToAnchor:pane.bottomAnchor constant:-18],
+		[self.cancelKeyButton.trailingAnchor constraintEqualToAnchor:self.saveKeyButton.leadingAnchor constant:-10],
+		[self.cancelKeyButton.centerYAnchor constraintEqualToAnchor:self.saveKeyButton.centerYAnchor],
+		[self.findKeyButton.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.findKeyButton.centerYAnchor constraintEqualToAnchor:self.saveKeyButton.centerYAnchor]
+	]];
+}
+
+- (void) updateKeyStatus
+{
+	MBNotesSync* sync = self.main.sync;
+	NSString* username = sync ? self.main.store.username : self.app.pendingUsername;
+	NSString* preview = sync.secretKeyPreview ?: @"";
+	if (![self.keyUsername isEqual:username] || ![self.keyPreview.stringValue isEqual:preview]) {
+		[self resetKeyEditor];
+		self.keyUsername = username;
+		self.keyPreview.stringValue = preview;
+	}
+	BOOL showPreview = preview.length && !self.editingKey;
+	self.keyAccount.stringValue = username ? [@"@" stringByAppendingString:username] : @"On My Mac";
+	self.keyPreview.hidden = !showPreview;
+	self.editKeyButton.hidden = !showPreview;
+	self.keyField.hidden = showPreview;
+	self.keyField.enabled = username.length > 0 && !showPreview;
+	self.keyFieldHeight.constant = showPreview ? 32 : 84;
+	self.cancelKeyButton.hidden = !self.editingKey;
+	self.saveKeyButton.hidden = showPreview;
+	self.saveKeyButton.title = username ? @"Save & Sync" : @"Sign in to Micro.blog…";
+	[self updateSaveKeyButton];
+	self.keyStatus.textColor = NSColor.secondaryLabelColor;
+	if (sync) {
+		self.keyDetail.stringValue = showPreview ? @"Your secret key is saved in the Keychain." : @"Enter a replacement secret key for this account. Strata will save it in the Keychain and sync your notes.";
+		self.keyField.placeholderString = @"Replacement secret key (mkey…)";
+		self.keyStatus.stringValue = sync.error.localizedDescription ?: (sync.busy ? @"Syncing…" : sync.warning ?: @"");
+		self.keyStatus.toolTip = sync.error.localizedDescription ?: sync.warning;
+	}
+	else {
+		self.keyDetail.stringValue = username ? @"Strata will upload notes from this Mac to this account, keep a local copy, and save your secret key in the Keychain." : @"Sign in to Micro.blog to set up your Notes secret key and sync your notes across devices.";
+		self.keyField.placeholderString = @"Secret key (mkey…)";
+		self.keyStatus.stringValue = @"";
+		self.keyStatus.toolTip = nil;
+	}
+	if (self.window.contentView == self.keyPane) {
+		[self displayPane:self.keyPane];
+	}
+}
+
+- (void) editKey:(id)sender
+{
+	self.editingKey = YES;
+	[self updateKeyStatus];
+	[self.window makeFirstResponder:self.keyField];
+}
+
+- (void) cancelKeyEdit:(id)sender
+{
+	[self resetKeyEditor];
+	[self updateKeyStatus];
+}
+
+- (void) updateSaveKeyButton
+{
+	MBNotesSync* sync = self.main.sync;
+	self.saveKeyButton.enabled = !self.keyUsername || (self.keyField.stringValue.length && !sync.busy && !sync.savingDraft);
+}
+
+- (void) controlTextDidChange:(NSNotification *)notification
+{
+	[self updateSaveKeyButton];
+	self.keyStatus.stringValue = @"";
+	self.keyStatus.toolTip = nil;
+}
+
+- (void) saveKey:(id)sender
+{
+	if (!self.keyUsername) {
+		[self signIn:sender];
+		return;
+	}
+	if (!self.saveKeyButton.enabled) {
+		return;
+	}
+	NSError* error = [self.app saveSecretKey:self.keyField.stringValue forUsername:self.keyUsername];
+	if (error) {
+		self.keyStatus.textColor = NSColor.systemRedColor;
+		self.keyStatus.stringValue = error.localizedDescription;
+		[self.keyField selectText:nil];
+		return;
+	}
+	[self resetKeyEditor];
+	[self updateKeyStatus];
 }
 
 - (void) setupNotebooks
@@ -65,7 +430,7 @@
 	self.addButton = [NSButton buttonWithTitle:@"New Notebook…" target:self action:@selector(addNotebook:)];
 	self.editButton = [NSButton buttonWithTitle:@"Edit…" target:self action:@selector(editNotebook:)];
 	self.deleteButton = [NSButton buttonWithTitle:@"Delete…" target:self action:@selector(deleteNotebook:)];
-	self.retryButton = [NSButton buttonWithTitle:@"Sync Now" target:self action:@selector(retry:)];
+	self.retryButton = [NSButton buttonWithTitle:@"Refresh" target:self action:@selector(retry:)];
 	self.status = [NSTextField labelWithString:@""];
 	self.status.font = [NSFont systemFontOfSize:12];
 	self.status.textColor = NSColor.secondaryLabelColor;
@@ -73,10 +438,10 @@
 	[self.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
 	NSStackView* footer = [NSStackView stackViewWithViews:@[self.status, self.retryButton]];
 
-	NSTextField* message = [NSTextField labelWithString:@"Sign in to manage your Micro.blog notebooks."];
-	message.textColor = NSColor.secondaryLabelColor;
-	NSButton* signIn = [NSButton buttonWithTitle:@"Sign in to Micro.blog…" target:self action:@selector(signIn:)];
-	self.signedOut = [NSStackView stackViewWithViews:@[message, signIn]];
+	self.setupMessage = [NSTextField labelWithString:@""];
+	self.setupMessage.textColor = NSColor.secondaryLabelColor;
+	self.setupButton = [NSButton buttonWithTitle:@"" target:self action:@selector(signIn:)];
+	self.signedOut = [NSStackView stackViewWithViews:@[self.setupMessage, self.setupButton]];
 	self.signedOut.orientation = NSUserInterfaceLayoutOrientationVertical;
 	self.signedOut.spacing = 12;
 
@@ -93,7 +458,7 @@
 		[scroll.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
 		[scroll.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
 		[scroll.trailingAnchor constraintEqualToAnchor:self.account.trailingAnchor],
-		[scroll.heightAnchor constraintEqualToConstant:218],
+		[scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-94],
 		[self.signedOut.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
 		[self.signedOut.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
 		[self.addButton.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:12],
@@ -144,15 +509,25 @@
 	}
 	MBNotesStore* store = self.main.store;
 	MBNotesSync* sync = self.main.sync;
-	self.signedOut.hidden = sync != nil;
-	self.account.stringValue = sync ? [@"@" stringByAppendingString:store.username] : @"On My Mac";
-	self.retryButton.hidden = !sync.error;
+	[self updateKeyStatus];
+	self.signedOut.hidden = sync != nil || store.notebooks.count > 0;
+	self.account.stringValue = self.keyAccount.stringValue;
+	if (!self.signedOut.hidden) {
+		BOOL pending = self.app.pendingUsername.length > 0;
+		self.setupMessage.stringValue = pending ? @"Enter your secret key to sync your notebooks." : @"Sign in to manage your Micro.blog notebooks.";
+		self.setupButton.title = pending ? @"Set Up Secret Key…" : @"Sign in to Micro.blog…";
+		self.setupButton.action = pending ? @selector(showSecretKey:) : @selector(signIn:);
+	}
+	self.retryButton.hidden = !sync.error && !sync.warning;
 	NSString* status = @"";
 	if (sync.error) {
 		status = sync.error.localizedDescription;
 	}
 	else if (sync.busy) {
 		status = @"Syncing…";
+	}
+	else if (sync.warning) {
+		status = sync.warning;
 	}
 	else if (sync && !sync.canCreateNotebook) {
 		status = @"Your current plan doesn’t include new notebooks.";
@@ -184,9 +559,9 @@
 
 - (void) updateButtons
 {
-	BOOL enabled = self.main.sync.ready && !self.main.sync.busy && self.selectedItem != nil;
+	BOOL enabled = self.main.sync.ready && !self.main.sync.busy && [self.selectedItem[@"id"] longLongValue] > 0;
 	self.editButton.enabled = enabled;
-	self.deleteButton.enabled = enabled && self.items.count > 1;
+	self.deleteButton.enabled = enabled && self.main.sync.canDeleteNotebook;
 }
 
 - (void) tableViewSelectionDidChange:(NSNotification *)notification
@@ -218,7 +593,7 @@
 - (void) signIn:(id)sender
 {
 	[self close];
-	[(MBAppDelegate *)NSApp.delegate signIn:sender];
+	[self.app signIn:sender];
 }
 
 - (void) retry:(id)sender
@@ -260,6 +635,7 @@
 	NSInteger match = -1;
 	for (NSDictionary* preset in MBNotebook.colorPresets) {
 		[color addItemWithTitle:preset[@"name"]];
+		color.lastItem.rs_shouldShowImage = YES;
 		color.lastItem.image = [MBNotebook swatchForColors:preset];
 		color.lastItem.representedObject = preset;
 		if (current && [current.lightColor isEqual:[MBNotebook colorFromHex:preset[@"light"]]] &&
@@ -269,6 +645,7 @@
 	}
 	if (item && match < 0) {
 		[color addItemWithTitle:@"Current Color"];
+		color.lastItem.rs_shouldShowImage = YES;
 		color.lastItem.image = current.swatch;
 		match = color.numberOfItems - 1;
 	}

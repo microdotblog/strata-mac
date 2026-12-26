@@ -9,8 +9,13 @@
 @property (readonly) NSTableView* tableView;
 @property (strong, nonatomic) MBNotesSync* sync;
 @property (readonly) NSNumber* selectedNotebookID;
+@property (readonly) NSMenu* notebooksMenu;
 
 - (instancetype) initWithStore:(MBNotesStore *)store;
+- (void) saveSession;
+- (void) restoreSession;
+- (void) configureNoteMenu:(NSMenu *)menu;
+- (BOOL) importNotes:(MBNoteImport *)source notebookID:(NSNumber *)notebookID error:(NSError **)error;
 - (void) newNote:(id)sender;
 - (void) focusSearch:(id)sender;
 - (void) showSettings:(id)sender;

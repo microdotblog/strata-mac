@@ -1,5 +1,19 @@
 #import <XCTest/XCTest.h>
+#import "MBAppDelegate.h"
+#import "MBEditorPreferences.h"
+#import "MBMarkdownPreview.h"
 #import "MBNotesController.h"
+#import "MBNotesDatabase.h"
+#import "MBNoteExport.h"
+#import "MBNotesKeyPanel.h"
+#import "MBSettingsController.h"
+#import "MBSignIn.h"
+#import "MBVersionsController.h"
+
+@interface MBAppDelegate (Testing)
+- (void) requestKeyForClient:(MBClient *)account;
+- (void) signOut:(id)sender;
+@end
 
 static NSString* TestKey(void)
 {
@@ -12,9 +26,24 @@ static NSString* TestKey(void)
 @property (copy) NSDictionary* params;
 @property (copy) MBResponse completion;
 @property (assign) NSUInteger posts;
+@property (copy) NSArray* cloudKeys;
+@property (assign) NSUInteger cloudRequests;
+@property (assign) BOOL savedCredentials;
 @end
 
 @implementation StubClient
+
+- (BOOL) saveCredentials
+{
+	self.savedCredentials = YES;
+	return YES;
+}
+
+- (void) fetchCloudKeysWithCompletion:(void (^)(NSArray* keys))completion
+{
+	self.cloudRequests++;
+	completion(self.cloudKeys);
+}
 
 - (void) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion
 {
@@ -36,6 +65,29 @@ static NSString* TestKey(void)
 	callback(json, json ? nil : [MBClient errorWithMessage:@"Offline"]);
 }
 
+@end
+
+@interface UnwritableKeychainClient : StubClient
+@end
+
+@implementation UnwritableKeychainClient
+- (BOOL) saveCredentials
+{
+	return NO;
+}
+@end
+
+@interface TerminationProbe : NSObject
+@property (assign) NSUInteger replies;
+@property (assign) BOOL approved;
+@end
+
+@implementation TerminationProbe
+- (void) replyToApplicationShouldTerminate:(BOOL)approved
+{
+	self.replies++;
+	self.approved = approved;
+}
 @end
 
 @interface StrataTests : XCTestCase
@@ -97,6 +149,271 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks/10?count=100&offset=0");
 }
 
+- (void) testEditorSessionAcrossLaunches
+{
+	[self openStore:@"test"];
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @20, @"title": @"Reading" } ];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	MBNote* saved = [self.store newNoteInNotebook:@20];
+	[self.store editNote:saved text:[@"# Reading\n" stringByPaddingToLength:9000 withString:@"An entry\n" startingAtIndex:0]];
+	[self.store editNote:[self.store newNoteInNotebook:@20] text:@"Newest"];
+	[self.store editNote:[self.store newNoteInNotebook:@10] text:@"Default"];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	[main selectNotebookID:@20];
+	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+	XCTAssertEqual(main.editor.note, saved);
+	NSTextView* text = main.editor.textView;
+	[main.window layoutIfNeeded];
+	[text.layoutManager ensureLayoutForTextContainer:text.textContainer];
+	[main.window makeFirstResponder:text];
+	text.selectedRange = NSMakeRange(328, 5);
+	[text scrollPoint:NSMakePoint(0, 485)];
+	CGFloat y = text.enclosingScrollView.contentView.bounds.origin.y;
+	XCTAssertGreaterThan(y, 400);
+	[main close];
+	[self openStore:@"other"];
+	XCTAssertNil(self.store.editorSession);
+	[self openStore:@"test"];
+	main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	[main restoreSession];
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	XCTAssertEqual(main.window.firstResponder, main.editor.textView);
+	XCTAssertEqualObjects(main.editor.note.localID, saved.localID);
+	XCTAssertTrue(NSEqualRanges(main.editor.textView.selectedRange, NSMakeRange(328, 5)));
+	XCTAssertEqualWithAccuracy(main.editor.textView.enclosingScrollView.contentView.bounds.origin.y, y, 1);
+	[main close];
+	[self.store editNote:main.editor.note text:@"Short"];
+	[main restoreSession];
+	XCTAssertEqual(main.editor.textView.selectedRange.location, 5);
+	XCTAssertEqual(main.editor.textView.selectedRange.length, 0);
+	[self.store deleteNote:main.editor.note];
+	[main restoreSession];
+	XCTAssertEqualObjects(main.editor.note.text, @"Newest");
+}
+
+- (void) testEmptyNotebookSessionAndMove
+{
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @20, @"title": @"Reading" } ];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main selectNotebookID:@20];
+	[main saveSession];
+	[main selectNotebookID:@10];
+	[main restoreSession];
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	XCTAssertNil(main.editor.note);
+	[main newNote:nil];
+	MBNote* note = main.editor.note;
+	[self.store editNote:note text:@"Moving"];
+	[main saveSession];
+	[self.store moveNote:note toNotebookID:@10];
+	[main restoreSession];
+	XCTAssertEqualObjects(main.selectedNotebookID, @10);
+	XCTAssertEqual(main.editor.note, note);
+	[main close];
+}
+
+- (void) testMarkdownExport
+{
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	XCTAssertNotNil([file itemWithTitle:@"Export Note…"]);
+	XCTAssertNotNil([file itemWithTitle:@"Export Notebook…"]);
+	MBNote* first = [self.store newNoteInNotebook:nil];
+	NSString* source = @"# Field Notes\n\nBirds 🐦\n";
+	[self.store editNote:first text:source];
+	MBNoteExport* single = [[MBNoteExport alloc] initWithNote:first];
+	XCTAssertEqualObjects(single.name, @"Field Notes.md");
+	[self.store editNote:first text:@"# Field Notes\nEdited"];
+	NSError* error = nil;
+	NSURL* saved = [single writeToURL:[self.root URLByAppendingPathComponent:single.name] error:&error];
+	XCTAssertEqualObjects([NSString stringWithContentsOfURL:saved encoding:NSUTF8StringEncoding error:NULL], source);
+	[self.store editNote:[self.store newNoteInNotebook:nil] text:@"# Field Notes\nAnother"];
+	[self.store editNote:[self.store newNoteInNotebook:nil] text:@"# ../Sub:folder/Name"];
+	[self.store editNote:[self.store newNoteInNotebook:@33] text:@"Other notebook"];
+	MBNote* deleted = [self.store newNoteInNotebook:nil];
+	deleted.noteID = @77;
+	[self.store deleteNote:deleted];
+	MBNoteExport* notebook = [[MBNoteExport alloc] initWithNotebookID:nil store:self.store];
+	XCTAssertEqual(notebook.count, 3);
+	NSURL* folder = [notebook writeToURL:self.root error:&error];
+	XCTAssertNotNil(folder, @"%@", error);
+	NSArray* names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:NULL];
+	XCTAssertEqualObjects([NSSet setWithArray:names], ([NSSet setWithArray:@[@"Field Notes.md", @"Field Notes 2.md", @"Sub-folder-Name.md"]]));
+	NSURL* next = [notebook writeToURL:self.root error:&error];
+	XCTAssertEqualObjects(next.lastPathComponent, @"Notebook 2");
+	XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:folder.path]);
+	XCTAssertTrue(first.needsSync);
+}
+
+- (void) testNotebookExportUsesAllNotesDespiteSearch
+{
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @20, @"title": @"Home/Work" } ];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	[self.store editNote:[self.store newNoteInNotebook:nil] text:@"Default"];
+	[self.store editNote:[self.store newNoteInNotebook:@20] text:@"# Monday\nMeetings"];
+	[self.store editNote:[self.store newNoteInNotebook:@20] text:@"# monday\nErrands"];
+	[self.store editNote:[self.store newNoteInNotebook:@20] text:[@"🌳" stringByPaddingToLength:200 withString:@"🌳" startingAtIndex:0]];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main selectNotebookID:@20];
+	NSSearchField* search = [[main valueForKey:@"searchItem"] searchField];
+	search.stringValue = @"Errands";
+	[search sendAction:search.action to:search.target];
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	MBNoteExport* export = [[MBNoteExport alloc] initWithNotebookID:main.selectedNotebookID store:self.store];
+	XCTAssertEqual(export.count, 3);
+	NSError* error = nil;
+	NSURL* folder = [export writeToURL:self.root error:&error];
+	XCTAssertEqualObjects(folder.lastPathComponent, @"Home-Work", @"%@", error);
+	MBNoteImport* imported = [[MBNoteImport alloc] initWithURL:folder error:&error];
+	XCTAssertEqual(imported.texts.count, 3);
+	XCTAssertTrue([imported.texts containsObject:@"# Monday\nMeetings"]);
+	XCTAssertTrue([imported.texts containsObject:@"# monday\nErrands"]);
+	XCTAssertFalse([imported.texts containsObject:@"Default"]);
+	[main close];
+}
+
+- (void) testOpenFileInCurrentNotebook
+{
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	XCTAssertEqualObjects([file itemWithTitle:@"Open…"].keyEquivalent, @"o");
+	XCTAssertNil([file itemWithTitle:@"Open Note in New Window"]);
+	XCTAssertTrue([self.store connectAccount:@"test"]);
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @20, @"title": @"Writing" } ];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main selectNotebookID:@20];
+	NSSearchToolbarItem* search = [main valueForKey:@"searchItem"];
+	search.searchField.stringValue = @"nonmatching";
+	NSURL* url = [self.root URLByAppendingPathComponent:@"Draft.MD"];
+	NSString* text = @"# A draft\n\nOriginal text 🌵";
+	XCTAssertTrue([text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	[app application:NSApp openURLs:@[url]];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"note != nil"] evaluatedWithObject:main.editor handler:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	MBNote* imported = main.editor.note;
+	XCTAssertEqualObjects(imported.text, text);
+	XCTAssertEqualObjects(imported.notebookID, @20);
+	XCTAssertEqualObjects(search.searchField.stringValue, @"");
+	XCTAssertEqual(main.tableView.selectedRow, 0);
+	XCTAssertEqualObjects([self.store.folder readFile:imported.localID], text);
+	[self.store editNote:imported text:@"Only in Strata"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects([NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL], text);
+	[main close];
+}
+
+- (void) testImportFolderOfflineThenSignIn
+{
+	NSURL* folder = [self.root URLByAppendingPathComponent:@"Field Notes" isDirectory:YES];
+	NSURL* nested = [folder URLByAppendingPathComponent:@"Nested" isDirectory:YES];
+	XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:nested withIntermediateDirectories:YES attributes:nil error:NULL]);
+	NSArray* names = @[ @"a.md", @"a.txt", @"c.TEXT", @"image.jpg", @".hidden.md", @"Nested/skip.md" ];
+	for (NSString* name in names) {
+		XCTAssertTrue([name writeToURL:[folder URLByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	}
+	XCTAssertTrue([NSFileManager.defaultManager createSymbolicLinkAtURL:[folder URLByAppendingPathComponent:@"alias.md"]
+		withDestinationURL:[folder URLByAppendingPathComponent:@"a.md"] error:NULL]);
+	NSError* error = nil;
+	MBNoteImport* source = [[MBNoteImport alloc] initWithURL:folder error:&error];
+	XCTAssertNil(error);
+	XCTAssertEqualObjects(source.folderName, @"Field Notes");
+	XCTAssertEqualObjects(source.texts, (@[ @"a.md", @"a.txt", @"c.TEXT" ]));
+	MBNote* imported = [self.store importNotes:source notebookID:nil error:&error];
+	XCTAssertNotNil(imported);
+	NSNumber* localID = imported.notebookID;
+	XCTAssertLessThan(localID.longLongValue, 0);
+	[self openStore:@""];
+	XCTAssertEqualObjects(self.store.notebooks.firstObject[@"id"], localID);
+	XCTAssertEqual(self.store.notes.count, 3);
+	for (MBNote* note in self.store.notes) {
+		XCTAssertEqualObjects(note.notebookID, localID);
+		XCTAssertEqualObjects([self.store.folder readFile:note.localID], note.text);
+	}
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main selectNotebookID:localID];
+	[self startSync];
+	main.sync = self.sync;
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	XCTAssertEqualObjects(self.client.params[@"name"], @"Field Notes");
+	[self.client reply:@{ @"id": @45, @"name": @"Field Notes" }];
+	XCTAssertEqualObjects(main.selectedNotebookID, @45);
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @45, @"title": @"Field Notes" } ];
+	[self.client reply:@{ @"items": books }];
+	[self.client reply:@{ @"items": @[] }];
+	[self.client reply:@{ @"items": @[] }];
+	for (NSInteger i = 0; i < 3; i++) {
+		XCTAssertEqualObjects(self.client.path, @"/notes");
+		XCTAssertEqualObjects(self.client.params[@"notebook_id"], @45);
+		XCTAssertEqualObjects(self.client.params[@"is_encrypted"], @YES);
+		[self.client reply:[self serverNote:@(100 + i) ciphertext:self.client.params[@"text"]]];
+	}
+	XCTAssertFalse(self.sync.busy);
+	XCTAssertEqual(main.tableView.numberOfRows, 3);
+	[main close];
+	[self openStore:@""];
+	XCTAssertEqual(self.store.notebooks.count, 0);
+	XCTAssertEqual(self.store.notes.count, 0);
+	[self openStore:@"test"];
+	XCTAssertEqualObjects(self.store.notebooks, books);
+	for (MBNote* note in self.store.notes) {
+		XCTAssertEqualObjects(note.notebookID, @45);
+		XCTAssertFalse(note.needsSync);
+	}
+}
+
+- (void) testImportedFolderStaysLocalWithoutNotebookPlan
+{
+	self.client = [[StubClient alloc] initWithCredentials:@{ @"username": @"test", @"plan": @"free", @"key": TestKey(), @"token": @"test" }];
+	[self startSync];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	NSURL* folder = [self.root URLByAppendingPathComponent:@"Local" isDirectory:YES];
+	XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
+	XCTAssertTrue([@"Local text" writeToURL:[folder URLByAppendingPathComponent:@"draft.text"] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	MBNoteImport* source = [[MBNoteImport alloc] initWithURL:folder error:NULL];
+	XCTAssertTrue([main importNotes:source notebookID:nil error:NULL]);
+	NSNumber* selected = main.selectedNotebookID;
+	XCTAssertLessThan(selected.longLongValue, 0);
+	XCTAssertEqualObjects(main.editor.note.text, @"Local text");
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqualObjects(main.selectedNotebookID, selected);
+	XCTAssertEqual(self.store.notebooks.count, 2);
+	XCTAssertFalse(self.sync.canDeleteNotebook);
+	XCTAssertEqual(self.client.posts, 0);
+	MBNote* regular = [self.store newNoteInNotebook:@10];
+	[self.store editNote:regular text:@"Normal sync"];
+	[self.sync pushChanges];
+	XCTAssertEqualObjects(self.client.params[@"notebook_id"], @10);
+	[self.client reply:[self serverNote:@90 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(self.sync.busy);
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertEqualObjects(main.editor.note.notebookID, selected);
+	[main close];
+}
+
+- (void) testInvalidFolderImport
+{
+	NSURL* folder = [self.root URLByAppendingPathComponent:@"Empty" isDirectory:YES];
+	XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
+	NSError* error = nil;
+	XCTAssertNil([[MBNoteImport alloc] initWithURL:folder error:&error]);
+	XCTAssertNotNil(error);
+	XCTAssertTrue([@"Good text" writeToURL:[folder URLByAppendingPathComponent:@"a.md"] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	NSData* invalid = [NSData dataWithBytes:"\xff\xff" length:2];
+	XCTAssertTrue([invalid writeToURL:[folder URLByAppendingPathComponent:@"b.txt"] atomically:YES]);
+	error = nil;
+	XCTAssertNil([[MBNoteImport alloc] initWithURL:folder error:&error]);
+	XCTAssertNotNil(error);
+	XCTAssertEqual(self.store.notes.count, 0);
+	XCTAssertEqual(self.store.notebooks.count, 0);
+}
+
 - (void) testLocalFilesAndAccountIsolation
 {
 	MBNote* note = [self.store newNoteInNotebook:nil];
@@ -121,6 +438,128 @@ static NSString* TestKey(void)
 	XCTAssertEqual(self.store.notes.count, 1);
 	XCTAssertEqualObjects([self.store.notes.firstObject text], @"From Finder");
 	XCTAssertTrue([self.store.notes.firstObject needsSync]);
+}
+
+- (void) testAutomaticRefreshAndDelayedUpload
+{
+	[self startSync];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	XCTAssertFalse([[main.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Account"]);
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	NSNotification* activation = [NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:NSApp];
+	[app applicationDidBecomeActive:activation];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertNil(self.client.completion);
+
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"First"];
+	NSTimer* first = [self.sync valueForKey:@"saveTimer"];
+	[self.store editNote:note text:@"First and last"];
+	XCTAssertFalse(first.valid);
+	NSTimer* last = [self.sync valueForKey:@"saveTimer"];
+	XCTAssertEqualWithAccuracy(last.fireDate.timeIntervalSinceNow, 3, 0.25);
+	[app applicationDidBecomeActive:activation];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqual(self.client.posts, 0);
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"posts == 1"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:5 handler:nil];
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], @"First and last");
+
+	// Returning during a write should produce one fetch after the write finishes.
+	[app applicationDidBecomeActive:activation];
+	[app applicationDidBecomeActive:activation];
+	NSDictionary* saved = [self serverNote:@41 ciphertext:self.client.params[@"text"]];
+	[self.client reply:saved];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[saved] }];
+	XCTAssertNil(self.client.completion);
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertFalse(note.needsSync);
+	[main close];
+}
+
+- (MBAppDelegate *) appWithSync
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	return app;
+}
+
+- (void) testBackgroundPushAndQuitDuringUpload
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBAppDelegate* app = [self appWithSync];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Before switching apps"];
+	NSTimer* save = [self.sync valueForKey:@"saveTimer"];
+	[app applicationDidResignActive:[NSNotification notificationWithName:NSApplicationDidResignActiveNotification object:NSApp]];
+	XCTAssertFalse(save.valid);
+	XCTAssertEqualObjects([self.store.folder readFile:note.localID], note.text);
+	XCTAssertEqual(self.client.posts, 1);
+	NSDictionary* initial = [self serverNote:@73 ciphertext:self.client.params[@"text"]];
+	[self.store editNote:note text:@"One last edit"];
+	TerminationProbe* probe = [[TerminationProbe alloc] init];
+	XCTAssertEqual([app applicationShouldTerminate:(id)probe], NSTerminateLater);
+	XCTAssertEqual(self.client.posts, 1);
+	[self.client reply:initial];
+	XCTAssertEqual(probe.replies, 0);
+	XCTAssertEqualObjects(self.client.params[@"id"], @73);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], @"One last edit");
+	[self.client reply:[self serverNote:@73 ciphertext:self.client.params[@"text"]]];
+	XCTAssertEqual(probe.replies, 1);
+	XCTAssertTrue(probe.approved);
+	XCTAssertFalse(note.needsSync);
+	XCTAssertNil([app valueForKey:@"terminationTimer"]);
+}
+
+- (void) testQuitTimeoutKeepsPendingCreateForNextLaunch
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBAppDelegate* app = [self appWithSync];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Keep this edit"];
+	TerminationProbe* probe = [[TerminationProbe alloc] init];
+	XCTAssertEqual([app applicationShouldTerminate:(id)probe], NSTerminateLater);
+	XCTAssertEqual(self.client.posts, 1);
+	NSDictionary* saved = [self serverNote:@74 ciphertext:self.client.params[@"text"]];
+	[[app valueForKey:@"terminationTimer"] fire];
+	XCTAssertTrue(probe.approved);
+	[self.client reply:saved];
+	XCTAssertEqual(probe.replies, 1);
+	[self openStore:@"test"];
+	XCTAssertTrue([self.store.notes.firstObject needsSync]);
+	XCTAssertEqualObjects([self.store.notes.firstObject text], @"Keep this edit");
+	[self startSync];
+	[self.client reply:@{ @"items": @[saved] }];
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertFalse([self.store.notes.firstObject needsSync]);
+}
+
+- (void) testQuitDuringRefreshOnlyWaitsForPendingChanges
+{
+	[self startSync];
+	MBAppDelegate* app = [self appWithSync];
+	TerminationProbe* probe = [[TerminationProbe alloc] init];
+	XCTAssertEqual([app applicationShouldTerminate:(id)probe], NSTerminateNow);
+	[self.client reply:@{ @"items": @[] }];
+	[self startSync];
+	app = [self appWithSync];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"During sync"];
+	XCTAssertEqual([app applicationShouldTerminate:(id)probe], NSTerminateLater);
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertEqual(probe.replies, 0);
+	[self.client reply:nil];
+	XCTAssertTrue(probe.approved);
+	XCTAssertTrue(note.needsSync);
 }
 
 - (void) testEditingDuringFirstUploadAndDelete
@@ -185,8 +624,11 @@ static NSString* TestKey(void)
 	[self startSync];
 	NSString* wrong_key = [@"ff" stringByPaddingToLength:64 withString:@"ff" startingAtIndex:0];
 	NSDictionary* remote = [self serverNote:@2 ciphertext:[MBNote encryptText:@"Private" withKey:wrong_key]];
-	[self.client reply:@{ @"items": @[ remote ] }];
+	[self.client reply:@{ @"items": @[ remote, [self sharedNote:@3 text:@"Shared"], [self serverNote:@4 ciphertext:@""] ] }];
 	XCTAssertNotNil(self.sync.error);
+	XCTAssertTrue([self.sync.error.localizedDescription containsString:@"Settings → Secret Key"]);
+	XCTAssertNil(self.sync.warning);
+	XCTAssertFalse(self.sync.ready);
 	XCTAssertEqual(self.client.posts, 0);
 	XCTAssertEqualObjects(note.text, @"Offline");
 	[self.sync refresh];
@@ -200,6 +642,260 @@ static NSString* TestKey(void)
 	[self.client reply:nil];
 	XCTAssertEqual(self.client.posts, 0);
 	XCTAssertEqual(self.store.notes.count, 1);
+}
+
+- (void) testWrappedAndUnpaddedNoteData
+{
+	NSString* encrypted = [MBNote encryptText:@"ABC" withKey:TestKey()];
+	NSString* unpadded = [encrypted stringByReplacingOccurrencesOfString:@"=" withString:@""];
+	NSMutableString* wrapped = [unpadded mutableCopy];
+	[wrapped insertString:@"\r\n" atIndex:12];
+	XCTAssertEqualObjects([MBNote decryptText:wrapped withKey:TestKey()], @"ABC");
+	[wrapped insertString:@"!" atIndex:15];
+	XCTAssertNil([MBNote decryptText:wrapped withKey:TestKey()]);
+}
+
+- (void) testUnreadableNoteDoesNotBlockLaterPages
+{
+	MBNote* local = [self.store newNoteInNotebook:nil];
+	[self.store editNote:local text:@"Local draft"];
+	[self startSync];
+	NSDictionary* locked = [self serverNote:@4 ciphertext:[MBNote encryptText:@"Other key" withKey:[@"ff" stringByPaddingToLength:64 withString:@"ff" startingAtIndex:0]]];
+	NSDictionary* readable = [self serverNote:@5 ciphertext:[MBNote encryptText:@"Readable" withKey:TestKey()]];
+	NSMutableArray* page = [NSMutableArray arrayWithObject:locked];
+	for (NSInteger i = 10; i < 109; i++) {
+		[page addObject:[self sharedNote:@(i) text:@"Shared"]];
+	}
+	[self.client reply:@{ @"items": page }];
+	XCTAssertTrue([self.client.path hasSuffix:@"offset=100"]);
+	XCTAssertEqual(self.client.posts, 0);
+	[self.client reply:@{ @"items": @[readable] }];
+	XCTAssertEqualObjects(self.client.path, @"/notes");
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], local.text);
+	[self.client reply:[self serverNote:@123 ciphertext:self.client.params[@"text"]]];
+	XCTAssertTrue(self.sync.ready);
+	XCTAssertNil(self.sync.error);
+	XCTAssertTrue([self.sync.warning containsString:@"1 note"]);
+	XCTAssertEqual(self.store.notes.count, 101);
+	XCTAssertTrue([[self.store.notes valueForKey:@"text"] containsObject:@"Readable"]);
+	XCTAssertFalse([[self.store.notes valueForKey:@"noteID"] containsObject:@4]);
+}
+
+- (void) testUnreadableNotePreservesCacheAndPendingEdit
+{
+	[self startSync];
+	NSDictionary* first = [self serverNote:@1 ciphertext:[MBNote encryptText:@"Original" withKey:TestKey()]];
+	NSDictionary* second = [self serverNote:@2 ciphertext:[MBNote encryptText:@"Readable" withKey:TestKey()]];
+	[self.client reply:@{ @"items": @[first, second] }];
+	MBNote* cached = self.store.notes.firstObject;
+	[self.store editNote:cached text:@"Pending change"];
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[ [self serverNote:@1 ciphertext:@"truncated"], second ] }];
+	XCTAssertTrue(self.sync.ready);
+	XCTAssertTrue([self.sync isNoteUnreadable:cached]);
+	XCTAssertEqualObjects(cached.noteID, @1);
+	XCTAssertEqualObjects(cached.text, @"Pending change");
+	XCTAssertTrue(cached.needsSync);
+	[self.sync pushChanges];
+	XCTAssertEqual(self.client.posts, 0);
+	[self.sync setShared:YES forNote:cached completion:^(NSError* error) {
+		XCTAssertNotNil(error);
+	}];
+	XCTAssertEqual(self.client.posts, 0);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[first, second] }];
+	XCTAssertNil(self.sync.warning);
+	XCTAssertEqualObjects(self.client.params[@"id"], @1);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], cached.text);
+	[self.client reply:[self serverNote:@1 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(cached.needsSync);
+}
+
+- (void) testMalformedNotesDoNotBlameKeyOrUpload
+{
+	[self.store editNote:[self.store newNoteInNotebook:nil] text:@"Local"];
+	[self startSync];
+	[self.client reply:@{ @"items": @[ [self serverNote:@7 ciphertext:@"not encrypted data"] ] }];
+	XCTAssertTrue([self.sync.error.localizedDescription containsString:@"unreadable note data"]);
+	XCTAssertEqual(self.client.posts, 0);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[ @{} ] }];
+	XCTAssertTrue([self.sync.error.localizedDescription containsString:@"valid ID"]);
+	XCTAssertEqual(self.client.posts, 0);
+}
+
+- (void) testSkippedNoteDoesNotDuplicateUnconfirmedCreate
+{
+	MBNote* local = [self.store newNoteInNotebook:nil];
+	[self.store editNote:local text:@"Local draft"];
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	NSString* pending = self.client.params[@"text"];
+	[self.client reply:nil];
+	XCTAssertEqualObjects(local.pendingCreate, pending);
+	[self.sync refresh];
+	[self returnNotebooks];
+	NSDictionary* readable = [self serverNote:@1 ciphertext:[MBNote encryptText:@"First" withKey:TestKey()]];
+	NSDictionary* incomplete = @{ @"id": @2, @"content_text": pending };
+	[self.client reply:@{ @"items": @[readable, incomplete] }];
+	XCTAssertTrue([self.sync isNoteUnreadable:local]);
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertNil(self.client.completion);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[readable, [self serverNote:@2 ciphertext:pending]] }];
+	XCTAssertEqualObjects(local.noteID, @2);
+	XCTAssertNil(local.pendingCreate);
+	XCTAssertNil(self.sync.warning);
+	XCTAssertEqual(self.client.posts, 1);
+}
+
+- (void) testBookTitleRequiresAnAttachmentInBothEditors
+{
+	NSMutableDictionary* item = [[self serverNote:@93 ciphertext:[MBNote encryptText:@"A note" withKey:TestKey()]] mutableCopy];
+	NSMutableDictionary* metadata = [item[@"_microblog"] mutableCopy];
+	item[@"_microblog"] = metadata;
+	metadata[@"attached_book_title"] = @"A book";
+	metadata[@"attached_book_isbn"] = @"9781234567890";
+	[self startSync];
+	[self.client reply:@{ @"items": @[item] }];
+	[self openStore:@"test"];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	[main openRow:nil];
+	MBNote* note = main.editor.note;
+	NSWindowController* window = [main valueForKey:@"windows"][note.localID];
+	NSTextField* label = [main.editor valueForKey:@"infoLabel"];
+	NSTextField* other = [window.contentViewController valueForKey:@"infoLabel"];
+	XCTAssertEqualObjects(label.stringValue, @"A book");
+	XCTAssertEqualObjects(other.stringValue, @"A book");
+	// Unchanged text and modification date, but the API returns a title without an attachment.
+	metadata[@"attached_book_isbn"] = @"";
+	[self startSync];
+	[self.client reply:@{ @"items": @[item] }];
+	XCTAssertNil(note.attachedBookTitle);
+	XCTAssertTrue(label.hidden);
+	XCTAssertTrue(other.hidden);
+	XCTAssertEqualObjects(label.stringValue, @"");
+	XCTAssertEqualObjects(other.stringValue, @"");
+	[main closeEditors];
+	[main close];
+	[self openStore:@"test"];
+	XCTAssertNil([self.store.notes.firstObject attachedBookTitle]);
+}
+
+- (void) testLegacyBookTitleWithoutISBNDoesNotAppearOnLaunch
+{
+	MBNote* note = [self.store newNoteInNotebook:nil];
+	[self.store editNote:note text:@"No attachment"];
+	XCTAssertTrue([self.store flush]);
+	MBNotesDatabase* db = [self.store valueForKey:@"database"];
+	XCTAssertTrue([db executeUpdate:@"ALTER TABLE notes DROP COLUMN attached_book_isbn"]);
+	XCTAssertTrue([db executeUpdate:@"UPDATE notes SET attached_book_title = 'Unrelated title'"]);
+	[self openStore:@""];
+	XCTAssertNil([self.store.notes.firstObject attachedBookTitle]);
+	XCTAssertEqualObjects([self.store.notes.firstObject text], @"No attachment");
+}
+
+- (void) testCommandDeleteAsksBeforeDeletingNote
+{
+	MBAppDelegate* app = [self appWithSync];
+	MBNotesController* main = [app valueForKey:@"main"];
+	[main newNote:nil];
+	MBNote* note = main.editor.note;
+	[main.editor.textView insertText:@"Test" replacementRange:NSMakeRange(0, 0)];
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	NSMenuItem* deleteNote = [file itemWithTitle:@"Delete Note…"];
+	XCTAssertEqual([file indexOfItem:deleteNote], [file indexOfItemWithTitle:@"Refresh"] + 1);
+	XCTAssertEqual(deleteNote.keyEquivalentModifierMask, NSEventModifierFlagCommand);
+	// The test host runs without a key window, so exercise the enabled command in isolation.
+	NSMenu* menu = [[NSMenu alloc] init];
+	menu.autoenablesItems = NO;
+	deleteNote = [deleteNote copy];
+	deleteNote.enabled = YES;
+	deleteNote.target = app;
+	[menu addItem:deleteNote];
+	// AppKit translates keyboard Delete (key code 51) when matching menu equivalents.
+	CGEventRef key = CGEventCreateKeyboardEvent(NULL, 51, true);
+	CGEventSetFlags(key, 0);
+	NSEvent* plain = [NSEvent eventWithCGEvent:key];
+	XCTAssertFalse([menu performKeyEquivalent:plain]);
+	main.editor.textView.selectedRange = NSMakeRange(note.text.length, 0);
+	[main.editor.textView deleteBackward:nil];
+	XCTAssertEqualObjects(note.text, @"Tes");
+	CFRelease(key);
+	key = CGEventCreateKeyboardEvent(NULL, 51, true);
+	CGEventSetFlags(key, kCGEventFlagMaskCommand);
+	XCTAssertTrue([menu performKeyEquivalent:[NSEvent eventWithCGEvent:key]]);
+	CFRelease(key);
+	XCTAssertNotNil(main.window.attachedSheet);
+	XCTAssertFalse(note.isDeleted);
+	[main.window.attachedSheet cancelOperation:nil];
+	[main close];
+}
+
+- (void) testRefreshShortcut
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBAppDelegate* app = [self appWithSync];
+	[app setValue:self.client forKey:@"client"];
+	NSMenuItem* refresh = [[NSApp.mainMenu itemWithTitle:@"File"].submenu itemWithTitle:@"Refresh"];
+	id originalTarget = refresh.target;
+	refresh.target = app;
+	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+		modifierFlags:NSEventModifierFlagCommand | NSEventModifierFlagShift timestamp:0 windowNumber:0
+		context:nil characters:@"R" charactersIgnoringModifiers:@"R" isARepeat:NO keyCode:15];
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	refresh.target = originalTarget;
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	if (self.client.completion) {
+		[self returnNotebooks];
+		[self.client reply:@{ @"items": @[] }];
+	}
+}
+
+- (void) testReturnOpensSelectedNoteAndShortcutRestoresMainWindow
+{
+	MBAppDelegate* app = [self appWithSync];
+	MBNotesController* main = [app valueForKey:@"main"];
+	[main newNote:nil];
+	[self.store editNote:main.editor.note text:@"One"];
+	[main newNote:nil];
+	[self.store editNote:main.editor.note text:@"Two"];
+	NSTableView* table = main.tableView;
+	[main.window makeFirstResponder:table];
+	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+	MBNote* selected = main.editor.note;
+	XCTAssertNotNil(selected);
+	NSEvent* enter = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+		timestamp:0 windowNumber:main.window.windowNumber context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+	[main.window sendEvent:enter];
+	NSDictionary* windows = [main valueForKey:@"windows"];
+	NSWindowController* separate = windows[selected.localID];
+	XCTAssertTrue(separate.window.isVisible);
+	XCTAssertEqual([(MBEditorController *)separate.contentViewController note], selected);
+	XCTAssertEqual(windows.count, 1);
+
+	NSMenuItem* notes = [NSApp.windowsMenu itemWithTitle:@"Notes"];
+	id originalTarget = notes.target;
+	notes.target = app;
+	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+		modifierFlags:NSEventModifierFlagCommand | NSEventModifierFlagShift timestamp:0 windowNumber:separate.window.windowNumber
+		context:nil characters:@"O" charactersIgnoringModifiers:@"O" isARepeat:NO keyCode:31];
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	XCTAssertLessThan(main.window.orderedIndex, separate.window.orderedIndex);
+	[main close];
+	XCTAssertFalse(main.window.isVisible);
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	XCTAssertTrue(main.window.isVisible);
+	XCTAssertEqual(windows.count, 1);
+	notes.target = originalTarget;
+	[main closeEditors];
+	[main close];
 }
 
 - (void) testBothEditors
@@ -236,15 +932,1093 @@ static NSString* TestKey(void)
 	[main close];
 }
 
-- (void) testSignInLink
+- (NSDictionary *) authorizationParameters:(MBSignIn *)attempt
 {
-	NSString* code = @"123456789ABCDEF0123456789ABCDEF0";
-	NSString* link = [@"strata://signin/" stringByAppendingString:code];
-	XCTAssertEqualObjects([MBClient codeFromURL:[NSURL URLWithString:link]], code);
-	XCTAssertNil([MBClient codeFromURL:[NSURL URLWithString:@"strata://signin/nope"]]);
-	XCTAssertNil([MBClient codeFromURL:[NSURL URLWithString:[link stringByAppendingString:@"?extra"]]]);
+	NSMutableDictionary* params = [NSMutableDictionary dictionary];
+	for (NSURLQueryItem* item in [NSURLComponents componentsWithURL:attempt.authorizationURL resolvingAgainstBaseURL:NO].queryItems) {
+		params[item.name] = item.value;
+	}
+	return params;
+}
+
+- (void) testSyncKeyPanel
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	MBNotesKeyPanel* panel = [[MBNotesKeyPanel alloc] initWithUsername:@"test"];
+	XCTestExpectation* saved = [self expectationWithDescription:@"Accepted full key"];
+	[main.window beginSheet:panel completionHandler:^(NSModalResponse result) {
+		XCTAssertEqual(result, NSModalResponseOK);
+		XCTAssertEqualObjects(panel.secretKey, TestKey());
+		[saved fulfill];
+	}];
+	[panel layoutIfNeeded];
+	XCTAssertEqualObjects(panel.title, @"Sync notes with @test?");
+	NSSecureTextField* field = (id)panel.initialFirstResponder;
+	XCTAssertTrue([field isKindOfClass:NSSecureTextField.class]);
+	XCTAssertTrue(field.cell.wraps);
+	XCTAssertGreaterThanOrEqual(field.frame.size.height, 90);
+	XCTAssertEqualObjects(panel.defaultButtonCell.title, @"Sync Notes");
+	field.stringValue = @"incomplete";
+	[panel.defaultButtonCell performClick:nil];
+	XCTAssertNil(panel.secretKey);
+	XCTAssertEqual(main.window.attachedSheet, panel);
+	field.stringValue = [@"mkey" stringByAppendingString:TestKey()];
+	[panel.defaultButtonCell performClick:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	[main close];
+}
+
+- (void) testCancelSyncKeyPanel
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	MBNotesKeyPanel* panel = [[MBNotesKeyPanel alloc] initWithUsername:@"test"];
+	XCTestExpectation* cancelled = [self expectationWithDescription:@"Cancelled key entry"];
+	[main.window beginSheet:panel completionHandler:^(NSModalResponse result) {
+		XCTAssertEqual(result, NSModalResponseCancel);
+		XCTAssertNil(panel.secretKey);
+		[cancelled fulfill];
+	}];
+	[(NSSecureTextField *)panel.initialFirstResponder setStringValue:TestKey()];
+	[panel cancelOperation:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	[main close];
+}
+
+- (void) testOAuthSignIn
+{
+	MBSignIn* attempt = [[MBSignIn alloc] initWithClient:self.client];
+	NSDictionary* params = [self authorizationParameters:attempt];
+	XCTAssertTrue([attempt.authorizationURL.absoluteString hasPrefix:@"https://micro.blog/indieauth/auth?"]);
+	XCTAssertEqualObjects(params[@"client_id"], @"https://strata.micro.blog/client.json");
+	XCTAssertEqualObjects(params[@"redirect_uri"], @"strata://auth/callback");
+	XCTAssertEqualObjects(params[@"scope"], @"read write");
+	XCTAssertEqualObjects(params[@"response_type"], @"code");
+	XCTAssertEqualObjects(params[@"code_challenge_method"], @"S256");
+	XCTAssertNil(params[@"code_verifier"]);
+	XCTAssertGreaterThan([params[@"state"] length], 0);
+	NSDictionary* another = [self authorizationParameters:[[MBSignIn alloc] initWithClient:self.client]];
+	XCTAssertNotEqualObjects(params[@"state"], another[@"state"]);
+	XCTAssertNotEqualObjects(params[@"code_challenge"], another[@"code_challenge"]);
+
+	NSURL* callback = [NSURL URLWithString:[NSString stringWithFormat:@"strata://auth/callback?code=abc123&state=%@&iss=https%%3A%%2F%%2Fmicro.blog", params[@"state"]]];
+	__block NSDictionary* credentials = nil;
+	[attempt finishWithURL:callback completion:^(NSDictionary* result, NSError* error) {
+		XCTAssertNil(error);
+		credentials = result;
+	}];
+	XCTAssertEqualObjects(self.client.method, @"POST");
+	XCTAssertEqualObjects(self.client.path, @"/indieauth/token");
+	XCTAssertEqualObjects(self.client.params[@"client_id"], params[@"client_id"]);
+	XCTAssertEqualObjects(self.client.params[@"redirect_uri"], params[@"redirect_uri"]);
+	XCTAssertEqualObjects(self.client.params[@"grant_type"], @"authorization_code");
+	XCTAssertEqualObjects(self.client.params[@"code"], @"abc123");
+	NSString* verifier = self.client.params[@"code_verifier"];
+	XCTAssertEqual(verifier.length, 43);
+	NSString* challenge = [[MBNote digestForText:verifier] base64EncodedStringWithOptions:0];
+	challenge = [challenge stringByReplacingOccurrencesOfString:@"+" withString:@"-"];
+	challenge = [challenge stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+	XCTAssertEqualObjects([params[@"code_challenge"] stringByAppendingString:@"="], challenge);
+	[attempt finishWithURL:callback completion:^(NSDictionary* result, NSError* error) {
+		XCTAssertNotNil(error);
+	}];
+	XCTAssertEqual(self.client.posts, 1);
+	[self.client reply:@{ @"access_token": @"initial", @"scope": @"read write" }];
+	XCTAssertNil(credentials);
+	XCTAssertEqualObjects(self.client.path, @"/account/verify");
+	XCTAssertEqualObjects(self.client.params, (@{ @"token": @"initial" }));
+	[self.client reply:@{ @"username": @"test", @"token": @"renewed", @"plan": @"standard", @"name": @"Test" }];
+	XCTAssertEqualObjects(credentials, (@{ @"username": @"test", @"token": @"renewed", @"plan": @"standard" }));
+}
+
+- (void) testOAuthRejectsInvalidCallbacks
+{
+	for (NSString* value in @[
+		@"strata://signin/123456789ABCDEF0123456789ABCDEF0",
+		@"other://auth/callback?code=c&state=STATE",
+		@"strata://auth/callback/extra?code=c&state=STATE",
+		@"strata://auth/callback?code=c&state=wrong",
+		@"strata://auth/callback?code=c",
+		@"strata://auth/callback?state=STATE",
+		@"strata://auth/callback?state=STATE&code=c&iss=https://example.org",
+		@"strata://auth/callback?state=STATE&code=c&code=d",
+		@"strata://auth/callback?state=STATE&code=c#error",
+		@"strata://auth/callback?state=STATE&error=access_denied&code=c"
+	]) {
+		MBSignIn* attempt = [[MBSignIn alloc] initWithClient:self.client];
+		NSString* state = [self authorizationParameters:attempt][@"state"];
+		NSURL* callback = [NSURL URLWithString:[value stringByReplacingOccurrencesOfString:@"STATE" withString:state]];
+		__block NSError* failure = nil;
+		[attempt finishWithURL:callback completion:^(NSDictionary* result, NSError* error) {
+			XCTAssertNil(result);
+			failure = error;
+		}];
+		XCTAssertNotNil(failure);
+		XCTAssertEqual(self.client.posts, 0);
+	}
+}
+
+- (void) testOAuthRequiresVerifiedAccountAndWriteAccess
+{
+	for (NSDictionary* reply in @[ @{}, @{ @"access_token": @"test", @"scope": @"read" }, @{ @"access_token": @"test", @"scope": @"write" } ]) {
+		MBSignIn* attempt = [[MBSignIn alloc] initWithClient:self.client];
+		NSString* state = [self authorizationParameters:attempt][@"state"];
+		NSURL* callback = [NSURL URLWithString:[@"strata://auth/callback?code=c&state=" stringByAppendingString:state]];
+		__block NSError* failure = nil;
+		[attempt finishWithURL:callback completion:^(NSDictionary* result, NSError* error) {
+			XCTAssertNil(result);
+			failure = error;
+		}];
+		[self.client reply:reply];
+		if ([reply[@"scope"] isEqual:@"write"]) {
+			XCTAssertEqualObjects(self.client.path, @"/account/verify");
+			[self.client reply:@{ @"username": @"test" }];
+		}
+		XCTAssertNotNil(failure);
+	}
+}
+
+- (void) testSecretKeyFormat
+{
 	XCTAssertNil([MBNote cleanKey:@"mkeyFAKE"]);
 	XCTAssertEqualObjects([MBNote cleanKey:[@"mkey" stringByAppendingString:TestKey()]], TestKey());
+}
+
+- (NSMenu *) menuForRow:(NSInteger)row inController:(MBNotesController *)main
+{
+	[main.window layoutIfNeeded];
+	NSTableView* table = main.tableView;
+	NSRect rect = [table rectOfRow:row];
+	NSPoint location = [table convertPoint:NSMakePoint(NSMidX(rect), NSMidY(rect)) toView:nil];
+	NSEvent* event = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:location modifierFlags:0 timestamp:0
+		windowNumber:main.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
+	NSMenu* menu = [table menuForEvent:event];
+	[menu update];
+	XCTAssertEqual(table.clickedRow, row);
+	return menu;
+}
+
+- (void) testMenuIconPreference
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main newNote:nil];
+	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
+	[main configureNoteMenu:menu];
+	NSMenu* context = [self menuForRow:0 inController:main];
+	BOOL showIcons = [NSUserDefaults.standardUserDefaults boolForKey:@"ShowMenuIcons"];
+	for (NSMenu* commands in @[menu, context]) {
+		XCTAssertEqual([commands itemWithTitle:@"Delete Note…"].image != nil, showIcons);
+		XCTAssertEqual([commands itemWithTitle:@"Move to Notebook"].image != nil, showIcons);
+		NSMenu* move = [commands itemWithTitle:@"Move to Notebook"].submenu;
+		XCTAssertNotNil(move.itemArray.firstObject.image);
+	}
+	[menu removeAllItems];
+	[main close];
+}
+
+- (void) testDuplicateNoteUsesClickedNoteAndOnlyCopiesMarkdown
+{
+	NSArray* books = @[@{@"id": @10, @"title": @"Notebook"}, @{@"id": @20, @"title": @"Writing"}];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main selectNotebookID:@20];
+	[main newNote:nil];
+	MBNote* original = main.editor.note;
+	[self.store editNote:original text:@"# A story\n\n**One**"];
+	original.isShared = YES;
+	original.isEncrypted = NO;
+	original.sharedURL = @"https://example.com/shared";
+	original.draftEditURL = @"https://micro.blog/account/posts/1/edit/2";
+	original.noteID = @123;
+	[self.store setPinned:YES forNote:original];
+	[main newNote:nil];
+	[self.store editNote:main.editor.note text:@"Second note"];
+	NSMenu* context = [self menuForRow:0 inController:main];
+	NSMenuItem* duplicate = [context itemWithTitle:@"Duplicate Note"];
+	XCTAssertEqualObjects(duplicate.keyEquivalent, @"d");
+	XCTAssertEqual(duplicate.representedObject, original);
+	[context performActionForItemAtIndex:[context indexOfItem:duplicate]];
+	MBNote* copy = main.editor.note;
+	XCTAssertEqual(self.store.notes.count, 3u);
+	XCTAssertEqualObjects(copy.notebookID, @20);
+	XCTAssertEqualObjects(copy.text, original.text);
+	XCTAssertNotEqualObjects(copy.localID, original.localID);
+	XCTAssertNil(copy.noteID);
+	XCTAssertNil(copy.draftEditURL);
+	XCTAssertNil(copy.sharedURL);
+	XCTAssertFalse(copy.isShared);
+	XCTAssertFalse(copy.isPinned);
+	XCTAssertTrue(copy.isEncrypted);
+	XCTAssertTrue(copy.needsSync);
+	XCTAssertTrue(original.isShared);
+	XCTAssertEqualObjects(original.noteID, @123);
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects([self.store.folder readFile:copy.localID], original.text);
+	context = [self menuForRow:0 inController:main];
+	[context performActionForItemAtIndex:[context indexOfItemWithTitle:@"Markdown Preview"]];
+	XCTAssertEqual(main.editor.note, original);
+	XCTAssertTrue(main.editor.previewing);
+	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
+	[main configureNoteMenu:menu];
+	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
+		timestamp:0 windowNumber:0 context:nil characters:@"d" charactersIgnoringModifiers:@"d" isARepeat:NO keyCode:2];
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	XCTAssertEqual(self.store.notes.count, 4u);
+	XCTAssertNotEqual(main.editor.note, original);
+	XCTAssertEqualObjects(main.editor.note.text, original.text);
+	XCTAssertFalse(main.editor.previewing);
+	[menu removeAllItems];
+	[main close];
+}
+
+- (void) testMarkdownPreviewRendering
+{
+	NSString* text = @"# Title\n\n**Bold** and *italic*\n\n- One\n- Two\n\n1. First\n2. Second\n\n> Quote\n\n```\ncode\n```\n\n[Web](https://example.com/)\n\n[Local](file:///etc/hosts)\n\n![Image](https://example.com/img.png)";
+	NSAttributedString* result = [MBMarkdownPreview render:text preferences:[MBEditorPreferences new]];
+	XCTAssertTrue([result.string hasPrefix:@"Title\nBold and italic\n•  One\n•  Two\n1.  First\n2.  Second\nQuote\ncode\nWeb\nLocal\nImage"]);
+	NSFont* title = [result attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+	XCTAssertGreaterThan(title.pointSize, 15);
+	for (NSString* word in @[@"Bold", @"italic", @"code"]) {
+		NSFont* font = [result attribute:NSFontAttributeName atIndex:[result.string rangeOfString:word].location effectiveRange:NULL];
+		if ([word isEqual:@"code"]) {
+			XCTAssertTrue(font.isFixedPitch);
+		}
+		else {
+			NSFontTraitMask trait = [word isEqual:@"Bold"] ? NSBoldFontMask : NSItalicFontMask;
+			XCTAssertTrue([NSFontManager.sharedFontManager traitsOfFont:font] & trait);
+		}
+	}
+	NSRange link = [result.string rangeOfString:@"Web"];
+	XCTAssertEqualObjects([result attribute:NSLinkAttributeName atIndex:link.location effectiveRange:NULL], [NSURL URLWithString:@"https://example.com/"]);
+	XCTAssertNil([result attribute:NSLinkAttributeName atIndex:NSMaxRange(link) effectiveRange:NULL]);
+	XCTAssertNil([result attribute:NSLinkAttributeName atIndex:[result.string rangeOfString:@"Local"].location effectiveRange:NULL]);
+	XCTAssertNil([result attribute:NSAttachmentAttributeName atIndex:[result.string rangeOfString:@"Image"].location effectiveRange:NULL]);
+}
+
+- (void) testPreviewShortcutSelectionAndWindowUpdates
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main newNote:nil];
+	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
+	[main configureNoteMenu:menu];
+	NSMenuItem* preview = [menu itemWithTitle:@"Markdown Preview"];
+	XCTAssertEqualObjects(preview.keyEquivalent, @"P");
+	MBEditorController* editor = main.editor;
+	NSString* text = @"# Heading\n\nA **note**";
+	[editor.textView insertText:text replacementRange:NSMakeRange(0, 0)];
+	editor.textView.selectedRange = NSMakeRange(2, 7);
+	NSDate* updated = editor.note.updatedAt;
+	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand | NSEventModifierFlagShift
+		timestamp:0 windowNumber:0 context:nil characters:@"P" charactersIgnoringModifiers:@"P" isARepeat:NO keyCode:35];
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	XCTAssertTrue(editor.previewing);
+	NSTextView* rendered = [editor valueForKey:@"preview"];
+	XCTAssertFalse(rendered.editable);
+	XCTAssertFalse(rendered.enclosingScrollView.hidden);
+	XCTAssertEqualObjects(rendered.string, @"Heading\nA note");
+	[menu update];
+	XCTAssertEqual(preview.state, NSControlStateValueOn);
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	XCTAssertFalse(editor.previewing);
+	XCTAssertEqualObjects(editor.note.updatedAt, updated);
+	XCTAssertEqualObjects(editor.textView.string, text);
+	XCTAssertTrue(NSEqualRanges(editor.textView.selectedRange, NSMakeRange(2, 7)));
+	XCTAssertTrue(editor.textView.undoManager.canUndo);
+	[main openRow:nil];
+	NSWindowController* window = [main valueForKey:@"windows"][editor.note.localID];
+	MBEditorController* other = (id)window.contentViewController;
+	other.previewing = YES;
+	[editor.textView insertText:@"Edited" replacementRange:NSMakeRange(2, 7)];
+	XCTAssertEqualObjects([[other valueForKey:@"preview"] string], @"Edited\nA note");
+	XCTAssertFalse(editor.previewing);
+	[[other valueForKey:@"editButton"] performClick:nil];
+	XCTAssertFalse(other.previewing);
+	editor.previewing = YES;
+	[main newNote:nil];
+	XCTAssertFalse(editor.previewing);
+	XCTAssertFalse(editor.textView.enclosingScrollView.hidden);
+	[menu removeAllItems];
+	[main closeEditors];
+	[main close];
+}
+
+- (void) testGeneralPreferencesApplyToOpenAndNewEditors
+{
+	NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+	NSDictionary* original = [defaults dictionaryForKey:@"EditorPreferences"];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main newNote:nil];
+	MBNote* note = main.editor.note;
+	[main.editor.textView insertText:@"Example **bold**" replacementRange:NSMakeRange(0, 0)];
+	NSDate* updated = note.updatedAt;
+	[main openRow:nil];
+	NSWindowController* window = [main valueForKey:@"windows"][note.localID];
+	MBEditorController* other = (id)window.contentViewController;
+	[window.window setContentSize:NSMakeSize(760, 520)];
+	other.previewing = YES;
+	[main showSettings:nil];
+	MBSettingsController* settings = [main valueForKey:@"settings"];
+	@try {
+		NSPopUpButton* family = [settings valueForKey:@"fontFamily"];
+		NSPopUpButton* size = [settings valueForKey:@"fontSize"];
+		NSPopUpButton* spacing = [settings valueForKey:@"lineSpacing"];
+		NSPopUpButton* width = [settings valueForKey:@"editorWidth"];
+		[family selectItemWithTitle:@"Georgia"];
+		[size selectItemWithTag:18];
+		[spacing selectItemWithTag:4];
+		[width selectItemWithTag:540];
+		[width sendAction:width.action to:width.target];
+		[window.window layoutIfNeeded];
+		XCTAssertGreaterThan(other.textView.textContainerInset.width, 80);
+		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 540);
+		MBEditorController* next = [[MBEditorController alloc] initWithStore:self.store];
+		next.note = note;
+		[next loadViewIfNeeded];
+		for (NSTextView* view in @[main.editor.textView, other.textView, [other valueForKey:@"preview"], next.textView]) {
+			NSFont* font = [view.textStorage attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+			XCTAssertEqualObjects(font.familyName, @"Georgia");
+			XCTAssertEqual(font.pointSize, 18);
+			NSParagraphStyle* style = [view.textStorage attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
+			XCTAssertEqual(style.lineSpacing, 4);
+			NSFont* bold = [view.textStorage attribute:NSFontAttributeName atIndex:10 effectiveRange:NULL];
+			XCTAssertTrue([NSFontManager.sharedFontManager traitsOfFont:bold] & NSBoldFontMask);
+		}
+		XCTAssertEqualObjects(note.updatedAt, updated);
+		XCTAssertTrue(main.editor.textView.undoManager.canUndo);
+		[NSApp sendAction:NSSelectorFromString(@"resetEditorPreferences:") to:settings from:nil];
+		XCTAssertEqual(MBEditorPreferences.current.fontSize, 15);
+		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 0);
+		XCTAssertNil(MBEditorPreferences.current.fontFamily);
+	}
+	@finally {
+		[defaults setObject:original forKey:@"EditorPreferences"];
+		[NSNotificationCenter.defaultCenter postNotificationName:MBEditorPreferencesChanged object:MBEditorPreferences.current];
+		[main closeEditors];
+		[main close];
+	}
+}
+
+- (void) testNoteMenusAndPinning
+{
+	MBNote* older = [self.store newNoteInNotebook:nil];
+	[self.store editNote:older text:@"Older note"];
+	MBNote* newer = [self.store newNoteInNotebook:nil];
+	[self.store editNote:newer text:@"Newer note"];
+	NSDate* modified = older.updatedAt;
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	XCTAssertEqual(main.editor.note, newer);
+	NSMenu* context = [self menuForRow:1 inController:main];
+	NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Note"];
+	[main configureNoteMenu:menu];
+	XCTAssertEqualObjects([menu.itemArray valueForKey:@"title"], [context.itemArray valueForKey:@"title"]);
+	XCTAssertEqual([context itemAtIndex:0].representedObject, older);
+	XCTAssertFalse([context itemAtIndex:1].enabled);
+	[context performActionForItemAtIndex:0];
+	XCTAssertTrue(older.isPinned);
+	XCTAssertEqualObjects(older.updatedAt, modified);
+	XCTAssertEqual(main.editor.note, newer);
+	XCTAssertEqual(main.tableView.selectedRow, 1);
+	XCTAssertEqual([self menuForRow:0 inController:main].itemArray.firstObject.representedObject, older);
+	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+	XCTAssertEqual(main.editor.note, older);
+	[menu update];
+	XCTAssertEqualObjects([menu itemAtIndex:0].title, @"Unpin Note");
+	[menu performActionForItemAtIndex:0];
+	XCTAssertFalse(older.isPinned);
+	XCTAssertEqual(main.tableView.selectedRow, 1);
+	[main close];
+}
+
+- (void) testContextDeleteConfirmsClickedNoteWithoutChangingSelection
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main newNote:nil];
+	MBNote* clicked = main.editor.note;
+	[self.store editNote:clicked text:@"Right-clicked note"];
+	[self.store setPinned:YES forNote:clicked];
+	[main newNote:nil];
+	MBNote* selected = main.editor.note;
+	[self.store editNote:selected text:@"Keep this note"];
+	NSMenu* context = [self menuForRow:0 inController:main];
+	NSMenuItem* item = [context itemWithTitle:@"Delete Note…"];
+	XCTAssertTrue(item.enabled);
+	XCTAssertEqual(item.representedObject, clicked);
+	XCTAssertEqual(main.editor.note, selected);
+	[context performActionForItemAtIndex:[context indexOfItem:item]];
+	XCTAssertNotNil(main.window.attachedSheet);
+	XCTAssertFalse(clicked.isDeleted);
+	[main.window endSheet:main.window.attachedSheet returnCode:NSAlertFirstButtonReturn];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"isDeleted == YES"] evaluatedWithObject:clicked handler:nil];
+	[self waitForExpectationsWithTimeout:2 handler:nil];
+	XCTAssertEqualObjects(self.store.notes, (@[selected]));
+	XCTAssertEqual(main.editor.note, selected);
+	[main close];
+}
+
+- (void) testMoveMenus
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Note"];
+	[main configureNoteMenu:menu];
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" },
+		@{ @"id": @20, @"title": @"Reading", @"_microblog": @{ @"colors": MBNotebook.colorPresets[3] } } ];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	[main newNote:nil];
+	MBNote* older = main.editor.note;
+	[self.store editNote:older text:@"To read"];
+	[self.store setPinned:YES forNote:older];
+	[main newNote:nil];
+	MBNote* selected = main.editor.note;
+	[self.store editNote:selected text:@"Current note"];
+	XCTAssertEqual(main.tableView.selectedRow, 1);
+	NSMenu* context = [self menuForRow:0 inController:main];
+	XCTAssertTrue([context itemWithTitle:@"Move to Notebook"].enabled);
+	NSMenu* move = [context itemWithTitle:@"Move to Notebook"].submenu;
+	[move update];
+	XCTAssertEqualObjects([move.itemArray valueForKey:@"title"], (@[@"Notebook", @"Reading"]));
+	XCTAssertEqual([move itemAtIndex:0].state, NSControlStateValueOn);
+	XCTAssertFalse([move itemAtIndex:0].enabled);
+	XCTAssertTrue([move itemAtIndex:1].enabled);
+	XCTAssertEqual([move itemAtIndex:1].image, [main.notebooksMenu itemWithTitle:@"Reading"].image);
+	XCTAssertEqualObjects([move itemAtIndex:1].keyEquivalent, @"");
+	[move performActionForItemAtIndex:1];
+	XCTAssertEqualObjects(older.notebookID, @20);
+	XCTAssertTrue(older.isPinned);
+	XCTAssertEqualObjects(main.selectedNotebookID, @10);
+	XCTAssertEqual(main.editor.note, selected);
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	NSMenu* fromBar = [menu itemWithTitle:@"Move to Notebook"].submenu;
+	[menu update];
+	XCTAssertTrue([menu itemWithTitle:@"Move to Notebook"].enabled);
+	[fromBar update];
+	XCTAssertEqual([fromBar itemAtIndex:1].representedObject, selected);
+	[fromBar performActionForItemAtIndex:1];
+	XCTAssertEqual(main.tableView.numberOfRows, 0);
+	XCTAssertNil(main.editor.note);
+	[main selectNotebookID:@20];
+	XCTAssertEqual(main.tableView.numberOfRows, 2);
+	XCTAssertEqual(main.editor.note, older);
+	[fromBar update];
+	XCTAssertEqual([fromBar itemAtIndex:1].state, NSControlStateValueOn);
+	XCTAssertTrue([fromBar itemAtIndex:0].enabled);
+	[main close];
+}
+
+- (void) startSyncWithTwoNotebooks:(NSArray *)firstNotes
+{
+	[self openStore:@"test"];
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[self.sync start];
+	NSArray* books = @[ @{ @"id": @10, @"title": @"Notebook" }, @{ @"id": @20, @"title": @"Reading" } ];
+	[self.client reply:@{ @"items": books }];
+	[self.client reply:@{ @"items": firstNotes }];
+	[self.client reply:@{ @"items": @[] }];
+}
+
+- (void) testMoveSurvivesRestartAndPreservesServerText
+{
+	NSString* text = [MBNote encryptText:@"Saved" withKey:TestKey()];
+	NSDictionary* remote = [self serverNote:@37 ciphertext:text];
+	[self startSyncWithTwoNotebooks:@[remote]];
+	MBNote* note = self.store.notes.firstObject;
+	NSString* localID = note.localID;
+	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:[localID stringByAppendingPathExtension:@"md"]];
+	XCTAssertTrue([@"External" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	[self.store importFiles:[NSSet setWithObject:localID]];
+	[self.store moveNote:note toNotebookID:@20];
+	[self startSyncWithTwoNotebooks:@[remote]];
+	note = self.store.notes.firstObject;
+	XCTAssertEqualObjects(note.localID, localID);
+	XCTAssertEqualObjects(note.notebookID, @20);
+	XCTAssertEqualObjects(self.client.path, @"/notes/37");
+	[self.client reply:remote];
+	XCTAssertEqualObjects(self.client.params, (@{ @"id": @37, @"notebook_id": @20, @"text": text, @"is_encrypted": @YES }));
+	[self.client reply:remote];
+	XCTAssertFalse(note.hasPendingMove);
+	XCTAssertTrue(note.hasExternalEdit);
+	XCTAssertEqualObjects(note.text, @"External");
+	XCTAssertEqual(self.client.posts, 1);
+	[self openStore:@"test"];
+	XCTAssertEqualObjects([self.store.notes.firstObject notebookID], @20);
+	XCTAssertFalse([self.store.notes.firstObject hasPendingMove]);
+}
+
+- (void) testMoveDestinationDeletedWhileOffline
+{
+	NSDictionary* remote = [self sharedNote:@38 text:@"Shared note"];
+	[self startSyncWithTwoNotebooks:@[remote]];
+	MBNote* note = self.store.notes.firstObject;
+	[self.store moveNote:note toNotebookID:@20];
+	[self.sync pushChanges];
+	[self.client reply:nil];
+	XCTAssertTrue(note.hasPendingMove);
+	XCTAssertNotNil(self.sync.error);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[remote] }];
+	XCTAssertEqualObjects(note.notebookID, @10);
+	XCTAssertFalse(note.hasPendingMove);
+	XCTAssertTrue(note.isShared);
+	XCTAssertEqual(self.client.posts, 0);
+	XCTAssertFalse(self.sync.busy);
+}
+
+- (void) testMoveSharedNote
+{
+	NSDictionary* remote = [self sharedNote:@38 text:@"Shared note"];
+	[self startSyncWithTwoNotebooks:@[remote]];
+	MBNote* note = self.store.notes.firstObject;
+	NSURL* link = note.sharedLink;
+	[self.store moveNote:note toNotebookID:@20];
+	[self.sync pushChanges];
+	[self.client reply:remote];
+	XCTAssertEqualObjects(self.client.params, (@{ @"id": @38, @"notebook_id": @20, @"text": @"Shared note", @"is_encrypted": @NO }));
+	[self.client reply:remote];
+	XCTAssertEqualObjects(note.sharedLink, link);
+	XCTAssertTrue(note.isShared);
+	XCTAssertFalse(note.hasPendingMove);
+	XCTAssertEqualObjects(note.notebookID, @20);
+	XCTAssertFalse(self.sync.busy);
+}
+
+- (void) testMoveDuringFirstUpload
+{
+	[self startSyncWithTwoNotebooks:@[]];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Draft"];
+	[self.sync pushChanges];
+	NSDictionary* saved = [self serverNote:@7 ciphertext:self.client.params[@"text"]];
+	[self.store moveNote:note toNotebookID:@20];
+	[self.client reply:saved];
+	XCTAssertEqualObjects(note.notebookID, @20);
+	XCTAssertEqualObjects(self.client.path, @"/notes/7");
+	[self.client reply:saved];
+	XCTAssertEqualObjects(self.client.params[@"id"], @7);
+	XCTAssertEqualObjects(self.client.params[@"notebook_id"], @20);
+	[self.client reply:saved];
+	XCTAssertFalse(self.sync.busy);
+	XCTAssertEqual(self.store.notes.count, 1);
+	XCTAssertFalse(note.hasPendingMove);
+}
+
+- (void) testPinMigration
+{
+	MBNote* note = [self.store newNoteInNotebook:nil];
+	[self.store editNote:note text:@"Already on disk"];
+	XCTAssertTrue([self.store flush]);
+	MBNotesDatabase* database = [self.store valueForKey:@"database"];
+	XCTAssertTrue([database executeUpdate:@"ALTER TABLE notes DROP COLUMN pinned"]);
+	[self openStore:@""];
+	MBNote* migrated = self.store.notes.firstObject;
+	XCTAssertEqualObjects(migrated.text, note.text);
+	XCTAssertFalse(migrated.isPinned);
+	[self.store setPinned:YES forNote:migrated];
+	[self openStore:@""];
+	XCTAssertTrue([self.store.notes.firstObject isPinned]);
+}
+
+- (void) testPinPersistsWithoutUploading
+{
+	[self startSync];
+	NSDictionary* page = @{ @"items": @[ [self serverNote:@80 ciphertext:[MBNote encryptText:@"First" withKey:TestKey()]] ] };
+	[self.client reply:page];
+	MBNote* note = self.store.notes.firstObject;
+	[self.store setPinned:YES forNote:note];
+	XCTAssertFalse(note.needsSync);
+	[self.sync pushChanges];
+	XCTAssertEqual(self.client.posts, 0);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[ [self serverNote:@80 ciphertext:[MBNote encryptText:@"Second" withKey:TestKey()]] ] }];
+	XCTAssertTrue(note.isPinned);
+	[self openStore:@"test"];
+	MBNote* saved = self.store.notes.firstObject;
+	XCTAssertTrue(saved.isPinned);
+	XCTAssertEqualObjects(saved.text, @"Second");
+	[self.store setPinned:NO forNote:saved];
+	[self openStore:@"test"];
+	XCTAssertFalse([self.store.notes.firstObject isPinned]);
+}
+
+- (void) testVersionSheet
+{
+	[self startSync];
+	NSDictionary* latest = [self serverNote:@44 ciphertext:[MBNote encryptText:@"Current note" withKey:TestKey()]];
+	[self.client reply:@{ @"items": @[latest] }];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	[main showWindow:nil];
+	NSMenu* menu = [self menuForRow:0 inController:main];
+	XCTAssertTrue([menu itemAtIndex:1].enabled);
+	[menu performActionForItemAtIndex:1];
+	XCTAssertEqualObjects(self.client.method, @"GET");
+	XCTAssertEqualObjects(self.client.path, @"/notes/44/versions");
+	MBVersionsController* versions = [main valueForKey:@"versions"];
+	XCTAssertNotNil(versions);
+	XCTAssertEqual(main.window.attachedSheet, versions.window);
+	NSDictionary* earlier = [self serverNote:@2 ciphertext:[MBNote encryptText:@"# My draft\nThis is the original text." withKey:TestKey()]];
+	NSString* otherKey = [TestKey() stringByReplacingOccurrencesOfString:@"b" withString:@"c"];
+	NSDictionary* invalid = [self serverNote:@1 ciphertext:[MBNote encryptText:@"Other key" withKey:otherKey]];
+	NSDictionary* shared = [self serverNote:@3 ciphertext:@"Previously shared"];
+	[self.client reply:@{ @"items": @[latest, shared, earlier, invalid] }];
+	NSTableView* table = [versions valueForKey:@"table"];
+	NSTextView* preview = [versions valueForKey:@"preview"];
+	XCTAssertEqual(table.numberOfRows, 4);
+	XCTAssertFalse(preview.editable);
+	XCTAssertEqualObjects(preview.string, @"Current note");
+	NSButton* restore = [versions valueForKey:@"restoreButton"];
+	XCTAssertFalse(restore.enabled);
+	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+	XCTAssertEqualObjects(preview.string, @"Previously shared");
+	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
+	XCTAssertEqualObjects(preview.string, @"# My draft\nThis is the original text.");
+	XCTAssertTrue(restore.enabled);
+	NSPopUpButton* compare = [versions valueForKey:@"comparison"];
+	[compare selectItemAtIndex:1];
+	[compare sendAction:compare.action to:compare.target];
+	XCTAssertTrue([preview.string containsString:@"−\tCurrent note"]);
+	XCTAssertTrue([preview.string containsString:@"+\t# My draft"]);
+	[compare selectItemAtIndex:4];
+	[compare sendAction:compare.action to:compare.target];
+	XCTAssertTrue([preview.string containsString:@"−\tPreviously shared"]);
+	XCTAssertEqualObjects([versions valueForKey:@"versionText"], @"# My draft\nThis is the original text.");
+	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:3] byExtendingSelection:NO];
+	XCTAssertEqualObjects(preview.string, @"");
+	XCTAssertFalse(restore.enabled);
+	XCTAssertFalse([[versions valueForKey:@"versionCopyButton"] isEnabled]);
+	XCTAssertEqualObjects(main.editor.note.text, @"Current note");
+	XCTAssertFalse(main.editor.note.needsSync);
+	XCTAssertEqual(self.client.posts, 0);
+	[versions dismiss:nil];
+	[main close];
+}
+
+- (void) testRestoreVersion
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[[self sharedNote:@44 text:@"Title\nNew\nEnd"]] }];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	[main showWindow:nil];
+	MBNote* note = main.editor.note;
+	NSMenu* menu = [self menuForRow:0 inController:main];
+	[menu performActionForItemAtIndex:[menu indexOfItemWithTitle:@"View Versions…"]];
+	MBVersionsController* versions = [main valueForKey:@"versions"];
+	NSString* old = @"Title\nOld\nEnd";
+	[self.client reply:@{ @"items": @[[self serverNote:@1 ciphertext:[MBNote encryptText:old withKey:TestKey()]]] }];
+	NSPopUpButton* compare = [versions valueForKey:@"comparison"];
+	[compare selectItemAtIndex:1];
+	[compare sendAction:compare.action to:compare.target];
+	NSTextView* preview = [versions valueForKey:@"preview"];
+	XCTAssertEqualObjects(preview.string, @"\tTitle\n−\tNew\n+\tOld\n\tEnd\n");
+	NSButton* restore = [versions valueForKey:@"restoreButton"];
+	[restore performClick:nil];
+	XCTAssertNotNil(versions.window.attachedSheet);
+	[self.store editNote:note text:@"Changed while confirming"];
+	[versions.window endSheet:versions.window.attachedSheet returnCode:NSAlertFirstButtonReturn];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"attachedSheet == nil"] evaluatedWithObject:versions.window handler:nil];
+	[self waitForExpectationsWithTimeout:2 handler:nil];
+	XCTAssertEqualObjects(note.text, @"Changed while confirming");
+	[restore performClick:nil];
+	[versions.window endSheet:versions.window.attachedSheet returnCode:NSAlertFirstButtonReturn];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"text == %@", old] evaluatedWithObject:note handler:nil];
+	[self waitForExpectationsWithTimeout:2 handler:nil];
+	XCTAssertEqualObjects(main.editor.textView.string, old);
+	XCTAssertTrue(note.needsSync);
+	XCTAssertTrue(note.isShared);
+	XCTAssertEqualObjects(note.noteID, @44);
+	[self.sync pushChanges];
+	XCTAssertEqualObjects(self.client.params[@"text"], old);
+	[self.client reply:[self sharedNote:@44 text:old]];
+	XCTAssertFalse(note.needsSync);
+	[main close];
+}
+
+- (NSDictionary *) sharedNote:(NSNumber *)noteID text:(NSString *)text
+{
+	NSMutableDictionary* response = [[self serverNote:noteID ciphertext:text] mutableCopy];
+	response[@"_microblog"] = @{ @"is_encrypted": @NO, @"is_shared": @YES, @"shared_url": @"https://example.org/notes/test.html" };
+	return response;
+}
+
+- (void) testVersionsRetryAndEmptyHistory
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[ [self sharedNote:@8 text:@"Shared"] ] }];
+	MBNote* note = self.store.notes.firstObject;
+	MBVersionsController* versions = [[MBVersionsController alloc] initWithNote:note sync:self.sync];
+	NSTextField* message = [versions valueForKey:@"message"];
+	NSButton* retry = [versions valueForKey:@"retryButton"];
+	[versions loadVersions:nil];
+	[self.client reply:nil];
+	XCTAssertEqualObjects(message.stringValue, @"Offline");
+	XCTAssertFalse(retry.hidden);
+	[retry sendAction:retry.action to:retry.target];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertTrue(retry.hidden);
+	XCTAssertEqualObjects(message.stringValue, @"No saved versions yet.");
+	XCTAssertFalse([[versions valueForKey:@"versionCopyButton"] isEnabled]);
+	NSString* original = [MBNote encryptText:@"Originally private" withKey:TestKey()];
+	XCTAssertEqualObjects([self.sync textForVersion:[self sharedNote:@1 text:original]], @"Originally private");
+	XCTAssertEqualObjects(note.text, @"Shared");
+	XCTAssertNil(self.sync.error);
+}
+
+- (void) testCopySharedLink
+{
+	MBNote* note = [[MBNote alloc] init];
+	note.isShared = YES;
+	note.sharedURL = [@"https://example.org/notes/" stringByPaddingToLength:200 withString:@"a" startingAtIndex:0];
+	NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+	[MBEditorController writeLinkForNote:note toPasteboard:board];
+	XCTAssertEqualObjects([board stringForType:NSPasteboardTypeString], note.sharedURL);
+	NSInteger count = board.changeCount;
+	note.isShared = NO;
+	[MBEditorController writeLinkForNote:note toPasteboard:board];
+	XCTAssertEqual(board.changeCount, count);
+	[board releaseGlobally];
+}
+
+- (void) testShareAndUnshare
+{
+	[self startSync];
+	NSDictionary* private = [self serverNote:@44 ciphertext:[MBNote encryptText:@"Testing" withKey:TestKey()]];
+	[self.client reply:@{ @"items": @[private] }];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	[main showWindow:nil];
+	MBNote* note = main.editor.note;
+	NSMenu* menu = [self menuForRow:0 inController:main];
+	XCTAssertFalse([menu itemWithTitle:@"Copy Link"].enabled);
+	XCTAssertTrue([menu itemWithTitle:@"Share…"].enabled);
+	[menu performActionForItemAtIndex:[menu indexOfItemWithTitle:@"Share…"]];
+	XCTAssertNotNil(main.window.attachedSheet);
+	XCTAssertEqual(self.client.posts, 0);
+	[main.window endSheet:main.window.attachedSheet returnCode:NSAlertFirstButtonReturn];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"posts == 1"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:2 handler:nil];
+	XCTAssertEqualObjects(self.client.path, @"/notes");
+	XCTAssertEqualObjects(self.client.params, (@{ @"id": @44, @"notebook_id": @10, @"text": @"Testing", @"is_encrypted": @NO, @"is_sharing": @YES }));
+	XCTAssertFalse(note.isShared);
+	XCTAssertTrue(note.isEncrypted);
+	[self.client reply:[self sharedNote:@44 text:@"Testing"]];
+	XCTAssertTrue(note.isShared);
+	XCTAssertFalse(note.isEncrypted);
+	[main.window layoutIfNeeded];
+	NSTextField* label = [main.editor valueForKey:@"sharedLabel"];
+	NSTextField* footer = [main.editor valueForKey:@"sharedLink"];
+	NSButton* button = [main.editor valueForKey:@"linkCopyButton"];
+	XCTAssertFalse(button.hidden);
+	XCTAssertEqual(button.target, main.editor);
+	XCTAssertGreaterThanOrEqual(NSMinX(button.frame), NSMaxX(footer.frame));
+	XCTAssertEqualWithAccuracy(NSMidY(button.frame), NSMidY(label.frame), 1);
+	XCTAssertTrue([[main.editor valueForKey:@"infoLabel"] isHidden]);
+	XCTAssertFalse(label.hidden);
+	XCTAssertEqualObjects(label.stringValue, @"Shared •");
+	XCTAssertLessThan(NSMaxX(label.frame), NSMinX(footer.frame));
+	XCTAssertEqualWithAccuracy(NSMaxY(label.frame) - label.firstBaselineOffsetFromTop, NSMaxY(footer.frame) - footer.firstBaselineOffsetFromTop, 1);
+	XCTAssertTrue(footer.usesSingleLineMode);
+	XCTAssertEqualObjects(footer.stringValue, @"https://example.org/notes/test.html");
+	XCTAssertEqualObjects([footer.attributedStringValue attribute:NSLinkAttributeName atIndex:0 effectiveRange:NULL], note.sharedLink);
+	[self.store editNote:note text:@"Shared edit"];
+	[self.sync pushChanges];
+	XCTAssertEqualObjects(self.client.params[@"text"], @"Shared edit");
+	XCTAssertNil(self.client.params[@"is_sharing"]);
+	[self.client reply:[self sharedNote:@44 text:@"Shared edit"]];
+	menu = [self menuForRow:0 inController:main];
+	XCTAssertTrue([menu itemWithTitle:@"Copy Link"].enabled);
+	[menu performActionForItemAtIndex:[menu indexOfItemWithTitle:@"Unshare"]];
+	XCTAssertEqualObjects(self.client.params[@"is_unsharing"], @YES);
+	XCTAssertEqualObjects(self.client.params[@"is_encrypted"], @YES);
+	XCTAssertNil(self.client.params[@"is_sharing"]);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], @"Shared edit");
+	[self.store editNote:note text:@"Private edit during unshare"];
+	[self.client reply:[self serverNote:@44 ciphertext:self.client.params[@"text"]]];
+	XCTAssertTrue(note.isEncrypted);
+	XCTAssertFalse(note.isShared);
+	XCTAssertTrue(label.hidden);
+	XCTAssertTrue(footer.hidden);
+	XCTAssertTrue(button.hidden);
+	XCTAssertNil(note.sharedLink);
+	XCTAssertNil(self.client.completion);
+	[[self.sync valueForKey:@"saveTimer"] fire];
+	XCTAssertNil(self.client.params[@"is_unsharing"]);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], @"Private edit during unshare");
+	[self.client reply:[self serverNote:@44 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(note.needsSync);
+	[main close];
+}
+
+- (void) testUnconfirmedShare
+{
+	[self startSync];
+	NSDictionary* original = [self serverNote:@44 ciphertext:[MBNote encryptText:@"Still private" withKey:TestKey()]];
+	[self.client reply:@{ @"items": @[original] }];
+	MBNote* note = self.store.notes.firstObject;
+	__block NSError* failure = nil;
+	[self.sync setShared:YES forNote:note completion:^(NSError* error) {
+		failure = error;
+	}];
+	[self.client reply:[self sharedNote:@45 text:note.text]];
+	XCTAssertNotNil(failure);
+	XCTAssertFalse(self.sync.ready);
+	XCTAssertFalse(note.isShared);
+	XCTAssertTrue(note.isEncrypted);
+	[self.store editNote:note text:@"Further edits"];
+	[self.sync pushChanges];
+	XCTAssertEqual(self.client.posts, 1);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[original] }];
+	XCTAssertEqualObjects(self.client.params[@"is_encrypted"], @YES);
+	XCTAssertNil(self.client.params[@"is_sharing"]);
+	[self.client reply:[self serverNote:@44 ciphertext:self.client.params[@"text"]]];
+}
+
+- (void) testSidebarDragExportsCurrentMarkdownCopy
+{
+	MBNote* note = [self.store newNoteInNotebook:nil];
+	[self.store editNote:note text:@"# First version"];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[self.store editNote:note text:@"# New title\n\nBody 🌵"];
+	MBNote* other = [self.store newNoteInNotebook:nil];
+	[self.store editNote:other text:@"Other note"];
+	NSTableView* table = main.tableView;
+	NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+	id<NSPasteboardWriting> writer = [table.dataSource tableView:table pasteboardWriterForRow:1];
+	XCTAssertNotNil(writer);
+	if (writer) {
+		XCTAssertTrue([board writeObjects:@[writer]]);
+		NSURL* file = [board readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}].firstObject;
+		XCTAssertEqualObjects(file.pathExtension, @"md");
+		XCTAssertEqualObjects([NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:NULL], note.text);
+		NSDraggingSession* session = nil;
+		[table.dataSource tableView:table draggingSession:session endedAtPoint:NSZeroPoint operation:NSDragOperationNone];
+		XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:file.path]);
+	}
+	[board releaseGlobally];
+	[main close];
+}
+
+- (void) testSaveDraftPostMenusAndRequest
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"# Draft & title #\r\n\r\n    Code 🌵"];
+	MBNote* other = [self.store newNoteInNotebook:@10];
+	[self.store editNote:other text:@"Other note"];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	NSString* title = @"Save as Draft Post";
+	NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Note"];
+	[main configureNoteMenu:menu];
+	XCTAssertFalse([menu itemWithTitle:title].enabled);
+	main.sync = self.sync;
+	[menu update];
+	XCTAssertTrue([menu itemWithTitle:title].enabled);
+	NSMenu* context = [self menuForRow:1 inController:main];
+	XCTAssertEqual([context itemWithTitle:title].representedObject, note);
+	[context performActionForItemAtIndex:[context indexOfItemWithTitle:title]];
+	XCTAssertEqualObjects(self.client.method, @"POST");
+	XCTAssertEqualObjects(self.client.path, @"/micropub");
+	NSDictionary* params = @{ @"h": @"entry", @"mp-channel": @"default", @"post-status": @"draft",
+		@"name": @"Draft & title", @"content": @"    Code 🌵" };
+	XCTAssertEqualObjects(self.client.params, params);
+	[menu update];
+	XCTAssertFalse([menu itemWithTitle:title].enabled);
+	[self.client reply:@{ @"edit": @"https://micro.blog/account/posts/1/edit/2" }];
+	XCTAssertFalse(self.sync.savingDraft);
+	XCTAssertTrue(note.isEncrypted);
+	XCTAssertFalse(note.isShared);
+	XCTAssertEqualObjects(note.text, @"# Draft & title #\r\n\r\n    Code 🌵");
+	XCTAssertEqual(main.editor.note, other);
+	if (main.window.attachedSheet) {
+		[main.window endSheet:main.window.attachedSheet];
+	}
+	[main close];
+}
+
+- (void) testDraftLinkSurvivesMigrationRestartAndNoteSync
+{
+	[self openStore:@"test"];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Before migration"];
+	XCTAssertTrue([self.store flush]);
+	MBNotesDatabase* db = [self.store valueForKey:@"database"];
+	XCTAssertTrue([db executeUpdate:@"ALTER TABLE notes DROP COLUMN draft_edit_url"]);
+	XCTAssertTrue([db executeUpdate:@"ALTER TABLE notes DROP COLUMN draft_url"]);
+	[self openStore:@"test"];
+	note = self.store.notes.firstObject;
+	XCTAssertEqualObjects(note.text, @"Before migration");
+	XCTAssertNil(note.draftEditURL);
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	__block NSInteger saves = 0;
+	void (^saved)(NSError*) = ^(NSError* error) {
+		XCTAssertNil(error);
+		saves++;
+	};
+	[self.sync saveDraftPostForNote:note completion:saved];
+	NSString* edit = @"https://micro.blog/account/posts/42/edit/123";
+	NSString* url = @"https://example.com/2026/12/25/first.html";
+	[self.client reply:@{ @"edit": edit, @"url": url }];
+	XCTAssertEqual(saves, 1);
+	XCTAssertEqualObjects(note.draftEditURL, edit);
+	[self openStore:@"test"];
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	[self.client reply:[self serverNote:@80 ciphertext:self.client.params[@"text"]]];
+	note = self.store.notes.firstObject;
+	XCTAssertEqualObjects(note.noteID, @80);
+	XCTAssertEqualObjects(note.draftEditURL, edit);
+	XCTAssertEqualObjects(note.draftURL, url);
+	[self.store editNote:note text:@"# Revised\n\n@writer Body"];
+	[self.sync saveDraftPostForNote:note completion:saved];
+	XCTAssertEqualObjects(self.client.method, @"GET");
+	XCTAssertTrue([self.client.path hasPrefix:@"/micropub?q=source&url="]);
+	XCTAssertTrue([self.client.path.stringByRemovingPercentEncoding containsString:url]);
+	NSArray* categories = @[@"Journal", @"Field & Stream"];
+	[self.client reply:@{ @"properties": @{ @"uid": @[@123], @"post-status": @[@"draft"],
+		@"summary": @[@"Keep this"], @"category": categories } }];
+	XCTAssertEqualObjects(self.client.method, @"POST");
+	XCTAssertEqualObjects(self.client.path, @"/pages/autosave");
+	NSDictionary* expected = @{ @"id": @123, @"site_id": @42, @"title": @"Revised", @"text": @"&#64;writer Body",
+		@"summary": @"Keep this", @"categories[]": categories };
+	XCTAssertEqualObjects(self.client.params, expected);
+	[self.client reply:@{ @"id": @123 }];
+	XCTAssertEqual(saves, 2);
+	XCTAssertFalse(self.sync.savingDraft);
+	XCTAssertTrue(note.needsSync);
+	XCTAssertEqualObjects(note.draftEditURL, edit);
+}
+
+- (void) testDraftUpdateFailureDoesNotCreateAnotherPost
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Short"];
+	NSString* edit = @"https://micro.blog/account/posts/42/edit/123";
+	note.draftEditURL = edit;
+	note.draftURL = @"https://example.com/short/";
+	__block NSInteger failures = 0;
+	void (^failed)(NSError*) = ^(NSError* error) {
+		XCTAssertNotNil(error);
+		failures++;
+	};
+	[self.sync saveDraftPostForNote:note completion:failed];
+	[self.client reply:nil];
+	[self.sync saveDraftPostForNote:note completion:failed];
+	[self.client reply:@{ @"properties": @{ @"uid": @[@999] } }];
+	XCTAssertEqual(self.client.posts, 0);
+	[self.sync saveDraftPostForNote:note completion:failed];
+	[self.client reply:@{ @"properties": @{ @"uid": @[@123], @"post-status": @[@"draft"], @"category": @[], @"summary": @[@""] } }];
+	[self.client reply:nil];
+	XCTAssertEqual(failures, 3);
+	XCTAssertEqualObjects(note.draftEditURL, edit);
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertNil(self.client.completion);
+	XCTAssertFalse(self.sync.savingDraft);
+}
+
+- (void) testPublishedOrDeletedDraftGetsANewLink
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Short post"];
+	note.draftEditURL = @"https://micro.blog/account/posts/1/edit/2";
+	note.draftURL = @"https://example.com/published/";
+	void (^saved)(NSError*) = ^(NSError* error) { XCTAssertNil(error); };
+	[self.sync saveDraftPostForNote:note completion:saved];
+	[self.client reply:@{ @"properties": @{ @"uid": @[@2], @"post-status": @[@"published"] } }];
+	XCTAssertEqualObjects(self.client.path, @"/micropub");
+	XCTAssertEqualObjects(self.client.params[@"post-status"], @"draft");
+	[self.client reply:@{ @"edit": @"https://micro.blog/account/posts/3/edit/4" }];
+	[self.sync saveDraftPostForNote:note completion:saved];
+	XCTAssertEqualObjects(self.client.path, @"/pages/autosave");
+	XCTAssertEqualObjects(self.client.params[@"id"], @4);
+	XCTAssertEqualObjects(self.client.params[@"site_id"], @3);
+	MBResponse deleted = self.client.completion;
+	self.client.completion = nil;
+	deleted(nil, [NSError errorWithDomain:@"Micro.blog" code:404 userInfo:nil]);
+	XCTAssertEqualObjects(self.client.path, @"/micropub");
+	XCTAssertEqualObjects(self.client.params[@"post-status"], @"draft");
+	NSString* edit = @"https://micro.blog/account/posts/3/edit/5";
+	[self.client reply:@{ @"edit": edit }];
+	XCTAssertEqualObjects(note.draftEditURL, edit);
+	XCTAssertFalse(self.sync.savingDraft);
+}
+
+- (void) testDraftPublishedWhileSaving
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"Revised"];
+	note.draftEditURL = @"https://micro.blog/account/posts/1/edit/2";
+	note.draftURL = @"https://example.com/original/";
+	__block BOOL saved = NO;
+	[self.sync saveDraftPostForNote:note completion:^(NSError* error) {
+		XCTAssertNil(error);
+		saved = YES;
+	}];
+	[self.client reply:@{ @"properties": @{ @"uid": @[@2], @"post-status": @[@"draft"], @"category": @[], @"summary": @[@""] } }];
+	XCTAssertEqualObjects(self.client.path, @"/pages/autosave");
+	MBResponse conflict = self.client.completion;
+	self.client.completion = nil;
+	conflict(nil, [NSError errorWithDomain:@"Micro.blog" code:409 userInfo:nil]);
+	XCTAssertFalse(saved);
+	XCTAssertTrue(self.sync.savingDraft);
+	XCTAssertEqualObjects(self.client.path, @"/micropub");
+	XCTAssertEqualObjects(self.client.params[@"post-status"], @"draft");
+	XCTAssertEqualObjects(self.client.params[@"content"], @"Revised");
+	XCTAssertNil(self.client.params[@"id"]);
+	[self.client reply:@{ @"edit": @"https://micro.blog/account/posts/1/edit/3", @"url": @"https://example.com/revised/" }];
+	XCTAssertTrue(saved);
+	XCTAssertEqualObjects(note.draftURL, @"https://example.com/revised/");
+}
+
+- (void) testDraftNeverSendsAReplyOrRetriesOnFailure
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNote* note = [self.store newNoteInNotebook:@10];
+	[self.store editNote:note text:@"# Title\n\n@name Hello"];
+	__block NSError* failure;
+	[self.sync saveDraftPostForNote:note completion:^(NSError* error) {
+		failure = error;
+	}];
+	XCTAssertEqualObjects(self.client.params[@"content"], @"&#64;name Hello");
+	XCTAssertEqualObjects(self.client.params[@"post-status"], @"draft");
+	[self.client reply:nil];
+	XCTAssertNotNil(failure);
+	XCTAssertFalse(self.sync.savingDraft);
+	XCTAssertNil(self.client.completion);
+	XCTAssertEqual(self.client.posts, 1);
+	[self.store editNote:note text:@"  \n"];
+	[self.sync saveDraftPostForNote:note completion:^(NSError* error) {
+		XCTAssertNotNil(error);
+	}];
+	XCTAssertEqual(self.client.posts, 1);
+}
+
+- (void) testNewPostURL
+{
+	MBNote* note = [[MBNote alloc] init];
+	note.text = @"## Title + #1 ##\n\nHello & welcome = 100% 🌵";
+	NSURLComponents* url = [NSURLComponents componentsWithURL:note.postURL resolvingAgainstBaseURL:NO];
+	XCTAssertEqualObjects(url.scheme, @"microblog");
+	XCTAssertEqualObjects(url.host, @"post");
+	XCTAssertEqualObjects(url.queryItems.firstObject.value, @"Hello & welcome = 100% 🌵");
+	XCTAssertEqualObjects(url.queryItems.lastObject.value, @"Title + #1");
+	note.text = @"#hashtag\nSecond line";
+	url = [NSURLComponents componentsWithURL:note.postURL resolvingAgainstBaseURL:NO];
+	XCTAssertEqualObjects(url.queryItems.firstObject.value, note.text);
+	XCTAssertEqualObjects(url.queryItems.lastObject.value, @"");
 }
 
 - (void) testToolbarSearch
@@ -284,6 +2058,226 @@ static NSString* TestKey(void)
 		XCTAssertEqualObjects(search.searchField.stringValue, @"");
 		XCTAssertEqual(main.tableView.numberOfRows, count + 1);
 	}
+	[main close];
+}
+
+- (void) testFailedFirstKeySaveKeepsNotesLocal
+{
+	MBNote* note = [self.store newNoteInNotebook:nil];
+	[self.store editNote:note text:@"Local note"];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	StubClient* account = [[UnwritableKeychainClient alloc] initWithCredentials:@{@"username": @"test", @"token": @"test"}];
+	[app setValue:account forKey:@"pendingClient"];
+	NSError* error = [app saveSecretKey:TestKey() forUsername:@"test"];
+	XCTAssertNotNil(error);
+	XCTAssertEqualObjects(app.pendingUsername, @"test");
+	XCTAssertNil(main.sync);
+	XCTAssertFalse(self.store.username.length);
+	XCTAssertEqualObjects(self.store.notes.firstObject, note);
+	XCTAssertEqualObjects(note.text, @"Local note");
+	[main close];
+}
+
+- (void) testCloudKeyStartsSyncWithoutPromptAndLocalKeyWinsOnReauthorization
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	StubClient* account = [[StubClient alloc] initWithCredentials:@{@"username": @"test", @"token": @"test"}];
+	account.cloudKeys = @[@"invalid", [@"mkey" stringByAppendingString:TestKey()], TestKey().uppercaseString];
+	[app requestKeyForClient:account];
+	XCTAssertEqual(account.cloudRequests, 1u);
+	XCTAssertNil(main.window.attachedSheet);
+	XCTAssertNil(app.pendingUsername);
+	self.client = [app valueForKey:@"client"];
+	self.sync = main.sync;
+	XCTAssertTrue(self.client.savedCredentials);
+	XCTAssertEqualObjects(self.client.secretKey, TestKey());
+	XCTAssertEqualObjects(self.store.username, @"test");
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertTrue(self.sync.ready);
+
+	StubClient* renewed = [[StubClient alloc] initWithCredentials:@{@"username": @"test", @"token": @"new", @"plan": @"standard"}];
+	[app requestKeyForClient:renewed];
+	XCTAssertEqual(renewed.cloudRequests, 0u);
+	XCTAssertNil(main.window.attachedSheet);
+	self.client = [app valueForKey:@"client"];
+	self.sync = main.sync;
+	XCTAssertTrue(self.client.savedCredentials);
+	XCTAssertEqualObjects(self.client.plan, @"standard");
+	XCTAssertEqualObjects(self.client.secretKey, TestKey());
+	XCTAssertTrue(self.sync.busy);
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	[main close];
+}
+
+- (void) testInvalidOrAmbiguousCloudKeyFallsBackToManualEntry
+{
+	NSString* other = [@"bc" stringByPaddingToLength:64 withString:@"cd" startingAtIndex:0];
+	for (NSArray* keys in @[@[], @[@"mkeyinvalid"], @[TestKey(), other]]) {
+		MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+		[main showWindow:nil];
+		MBAppDelegate* app = [[MBAppDelegate alloc] init];
+		[app setValue:main forKey:@"main"];
+		StubClient* account = [[StubClient alloc] initWithCredentials:@{@"username": @"test", @"token": @"test"}];
+		account.cloudKeys = keys;
+		[app requestKeyForClient:account];
+		XCTAssertTrue([main.window.attachedSheet isKindOfClass:MBNotesKeyPanel.class]);
+		XCTAssertEqualObjects(app.pendingUsername, @"test");
+		XCTAssertNil(main.sync);
+		XCTAssertFalse(self.store.username.length);
+		[main.window.attachedSheet cancelOperation:nil];
+		[self expectationForPredicate:[NSPredicate predicateWithFormat:@"attachedSheet == nil"] evaluatedWithObject:main.window handler:nil];
+		[self waitForExpectationsWithTimeout:3 handler:nil];
+		[app signOut:nil];
+		[main close];
+	}
+}
+
+- (void) testFirstKeyStartsSyncFromSignInSheet
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main showWindow:nil];
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	StubClient* account = [[StubClient alloc] initWithCredentials:@{@"username": @"test", @"token": @"test"}];
+	[app requestKeyForClient:account];
+	NSWindow* sheet = main.window.attachedSheet;
+	XCTAssertNil(main.sync);
+	[(NSSecureTextField *)sheet.initialFirstResponder setStringValue:TestKey()];
+	[sheet.defaultButtonCell performClick:nil];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"sync.busy == YES"] evaluatedWithObject:main handler:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	self.sync = main.sync;
+	self.client = [app valueForKey:@"client"];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertTrue(self.sync.ready);
+	[main close];
+}
+
+- (void) testSettingsPanesAndFirstKeySync
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	[app setValue:main forKey:@"main"];
+	[main showSettings:nil];
+	MBSettingsController* settings = [main valueForKey:@"settings"];
+	[settings setValue:app forKey:@"app"];
+	NSToolbar* toolbar = settings.window.toolbar;
+	XCTAssertEqualObjects([toolbar.items valueForKey:@"label"], (@[@"General", @"Notebooks", @"Secret Key"]));
+	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"General");
+	[settings showNotebooks:nil];
+	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Notebooks");
+	CGFloat top = NSMaxY(settings.window.frame);
+	CGFloat notebooksHeight = NSHeight(settings.window.frame);
+	NSToolbarItem* key = toolbar.items.lastObject;
+	[NSApp sendAction:key.action to:key.target from:key];
+	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Secret Key");
+	XCTAssertLessThan(NSHeight(settings.window.frame), notebooksHeight);
+	XCTAssertEqualWithAccuracy(NSMaxY(settings.window.frame), top, 1);
+	NSSecureTextField* field = [settings valueForKey:@"keyField"];
+	NSTextField* preview = [settings valueForKey:@"keyPreview"];
+	NSButton* edit = [settings valueForKey:@"editKeyButton"];
+	NSButton* cancel = [settings valueForKey:@"cancelKeyButton"];
+	NSButton* save = [settings valueForKey:@"saveKeyButton"];
+	XCTAssertTrue(preview.hidden);
+	XCTAssertTrue(edit.hidden);
+	XCTAssertFalse(field.enabled);
+	XCTAssertEqualObjects(save.title, @"Sign in to Micro.blog…");
+	StubClient* account = [[StubClient alloc] initWithCredentials:@{@"username": @"test", @"token": @"test", @"plan": @"standard"}];
+	[main showWindow:nil];
+	[app requestKeyForClient:account];
+	[main.window.attachedSheet cancelOperation:nil];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"attachedSheet == nil"] evaluatedWithObject:main.window handler:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	XCTAssertEqualObjects(app.pendingUsername, @"test");
+	[settings showNotebooks:nil];
+	XCTAssertEqualWithAccuracy(NSHeight(settings.window.frame), notebooksHeight, 1);
+	XCTAssertEqualWithAccuracy(NSMaxY(settings.window.frame), top, 1);
+	NSButton* setup = [settings valueForKey:@"setupButton"];
+	XCTAssertEqualObjects(setup.title, @"Set Up Secret Key…");
+	[setup performClick:nil];
+	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Secret Key");
+	[settings updateStatus];
+	XCTAssertTrue(field.enabled);
+	XCTAssertFalse(save.enabled);
+	XCTAssertNil(main.sync);
+	[(NSTextView *)field.currentEditor insertText:@"incomplete" replacementRange:NSMakeRange(0, 0)];
+	XCTAssertTrue(save.enabled);
+	[save performClick:nil];
+	XCTAssertNil(main.sync);
+	XCTAssertFalse(self.store.username.length);
+	XCTAssertNotNil([app saveSecretKey:TestKey() forUsername:@"different"]);
+	field.stringValue = [@"mkey" stringByAppendingString:TestKey()];
+	[settings updateStatus];
+	[save performClick:nil];
+	self.client = [app valueForKey:@"client"];
+	self.sync = main.sync;
+	XCTAssertNil(app.pendingUsername);
+	XCTAssertEqualObjects(self.client.secretKey, TestKey());
+	XCTAssertEqualObjects(self.client.plan, @"standard");
+	XCTAssertEqualObjects(self.store.username, @"test");
+	XCTAssertEqualObjects(field.stringValue, @"");
+	XCTAssertTrue(field.hidden);
+	XCTAssertTrue(save.hidden);
+	XCTAssertFalse(preview.hidden);
+	XCTAssertEqualObjects(preview.stringValue, @"a0bababa…");
+	XCTAssertFalse(edit.hidden);
+	XCTAssertTrue(cancel.hidden);
+	XCTAssertEqualWithAccuracy(NSMaxY(settings.window.frame), top, 1);
+	XCTAssertTrue(self.sync.busy);
+	XCTAssertEqualObjects(self.client.method, @"GET");
+	[edit performClick:nil];
+	XCTAssertTrue(preview.hidden);
+	XCTAssertFalse(field.hidden);
+	XCTAssertNotNil(field.currentEditor);
+	XCTAssertEqualObjects(field.stringValue, @"");
+	XCTAssertFalse(cancel.hidden);
+	XCTAssertFalse(save.hidden);
+	[(NSTextView *)field.currentEditor insertText:@"discard" replacementRange:NSMakeRange(0, 0)];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertTrue(self.sync.ready);
+	XCTAssertEqualObjects(field.stringValue, @"discard");
+	[cancel performClick:nil];
+	XCTAssertEqualObjects(field.stringValue, @"");
+	XCTAssertFalse(preview.hidden);
+	XCTAssertEqualObjects(self.client.secretKey, TestKey());
+	[edit performClick:nil];
+	field.stringValue = @"discard";
+	NSMenuItem* manage = [main.notebooksMenu itemWithTitle:@"Manage Notebooks…"];
+	[NSApp sendAction:manage.action to:manage.target from:manage];
+	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Notebooks");
+	XCTAssertEqualObjects(field.stringValue, @"");
+	[NSApp sendAction:key.action to:key.target from:key];
+	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Secret Key");
+	XCTAssertFalse(preview.hidden);
+	[edit performClick:nil];
+	NSString* replacement = [@"ab" stringByPaddingToLength:64 withString:@"cd" startingAtIndex:0];
+	field.stringValue = replacement;
+	[settings updateStatus];
+	[save performClick:nil];
+	XCTAssertFalse(self.sync.ready);
+	self.client = [app valueForKey:@"client"];
+	self.sync = main.sync;
+	XCTAssertEqualObjects(self.client.secretKey, replacement);
+	XCTAssertFalse(preview.hidden);
+	XCTAssertEqualObjects(preview.stringValue, @"abcdcdcd…");
+	XCTAssertTrue(field.hidden);
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[] }];
+	[edit performClick:nil];
+	field.stringValue = @"discard";
+	[main closeEditors];
+	XCTAssertEqualObjects(field.stringValue, @"");
 	[main close];
 }
 
@@ -389,7 +2383,8 @@ static NSString* TestKey(void)
 	[self.client reply:@{}];
 	[self returnNotebooks];
 	[self.client reply:page];
-	XCTAssertNil(main.selectedNotebookID);
+	XCTAssertEqualObjects(main.selectedNotebookID, @10);
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
 	XCTAssertEqual(self.store.notes.count, 1);
 	XCTAssertNil(self.client.params[@"id"]);
 	XCTAssertNil(self.client.params[@"notebook_id"]);
@@ -444,6 +2439,117 @@ static NSString* TestKey(void)
 	XCTAssertTrue(self.sync.ready);
 }
 
+- (void) testNotebookMenuColors
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	NSPopUpButton* popup = [main valueForKey:@"notebookButton"];
+	NSDictionary* colors = @{ @"light": @"#f00", @"dark": @"#00ff00ff" };
+	NSDictionary* book = @{ @"id": @10, @"title": @"Reading", @"_microblog": @{ @"colors": colors } };
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:@[book]]);
+	[popup.menu update];
+	XCTAssertTrue([popup itemWithTitle:@"Reading"].enabled);
+	XCTAssertEqualObjects([popup itemWithTitle:@"Reading"].representedObject, @10);
+	[main selectNotebookID:@10];
+	NSImage* swatch = popup.selectedItem.image;
+	XCTAssertNotNil(swatch);
+	XCTAssertFalse(swatch.isTemplate);
+	XCTAssertEqualObjects([main.notebooksMenu itemWithTitle:@"Reading"].image, swatch);
+	XCTAssertNil([main.notebooksMenu itemWithTitle:@"All Notes"]);
+	XCTAssertNil([popup itemWithTitle:@"All Notes"]);
+	for (NSString* appearance in @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]) {
+		NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:16
+			bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+		[NSGraphicsContext saveGraphicsState];
+		NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+		[[NSAppearance appearanceNamed:appearance] performAsCurrentDrawingAppearance:^{
+			[swatch drawInRect:NSMakeRect(0, 0, 16, 16)];
+		}];
+		[NSGraphicsContext restoreGraphicsState];
+		NSColor* center = [bitmap colorAtX:8 y:8];
+		XCTAssertGreaterThan([appearance isEqual:NSAppearanceNameAqua] ? center.redComponent : center.greenComponent, 0.9);
+		XCTAssertEqualObjects([bitmap colorAtX:4 y:8], center);
+		XCTAssertEqual([bitmap colorAtX:0 y:8].alphaComponent, 0);
+	}
+	[main close];
+}
+
+- (void) testFileMenuAccountCommands
+{
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	MBAppDelegate<NSMenuDelegate>* delegate = (MBAppDelegate<NSMenuDelegate>*)file.delegate;
+	NSMenuItem* signIn = [file itemWithTitle:@"Sign in to Micro.blog…"];
+	NSMenuItem* signOut = [file itemWithTitle:@"Sign Out…"];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertFalse(signIn.hidden);
+	XCTAssertTrue(signOut.hidden);
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[delegate setValue:main forKey:@"main"];
+	[delegate setValue:self.client forKey:@"client"];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertTrue(signIn.hidden);
+	XCTAssertFalse(signOut.hidden);
+	[main.sync setValue:[NSError errorWithDomain:@"Micro.blog" code:401 userInfo:nil] forKey:@"error"];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertFalse(signIn.hidden);
+	XCTAssertEqualObjects(signIn.title, @"Sign in to Micro.blog…");
+	[delegate setValue:nil forKey:@"client"];
+	[delegate setValue:nil forKey:@"main"];
+	[delegate menuNeedsUpdate:file];
+	[main close];
+}
+
+- (void) testFileMenuAndNotebookShortcuts
+{
+	NSArray* titles = [NSApp.mainMenu.itemArray valueForKey:@"title"];
+	XCTAssertEqualObjects([titles subarrayWithRange:NSMakeRange(1, 5)], (@[ @"File", @"Edit", @"Notebooks", @"Note", @"Format" ]));
+	XCTAssertFalse([titles containsObject:@"Account"]);
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	for (NSString* title in @[ @"Sign in to Micro.blog…", @"Refresh", @"Sign Out…" ]) {
+		XCTAssertNotNil([file itemWithTitle:title]);
+	}
+	XCTAssertTrue([file itemAtIndex:[file indexOfItemWithTitle:@"Save"] + 1].isSeparatorItem);
+	for (NSString* title in @[ @"Notebooks", @"Sign In Again…", @"Update Secret Key…", @"Notes Settings on Micro.blog…" ]) {
+		XCTAssertNil([file itemWithTitle:title]);
+	}
+	XCTAssertNil([file itemWithTitle:@"Sync Now"]);
+	XCTAssertEqualObjects([file itemWithTitle:@"Refresh"].keyEquivalent, @"R");
+	XCTAssertNil([NSApp.windowsMenu itemWithTitle:@"Show Notes"]);
+	NSMenuItem* notes = [NSApp.windowsMenu itemWithTitle:@"Notes"];
+	XCTAssertEqualObjects(notes.keyEquivalent, @"O");
+
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	NSMenuItem* notebooks = [NSApp.mainMenu itemWithTitle:@"Notebooks"];
+	NSMenu* original = notebooks.submenu;
+	notebooks.submenu = main.notebooksMenu;
+	NSMutableArray* books = [NSMutableArray array];
+	for (NSInteger i = 1; i <= 10; i++) {
+		[books addObject:@{ @"id": @(i * 10), @"title": [NSString stringWithFormat:@"Book %ld", (long)i] }];
+	}
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	NSMenu* menu = notebooks.submenu;
+	XCTAssertEqualObjects([menu itemAtIndex:0].title, @"Book 1");
+	XCTAssertEqualObjects([menu itemAtIndex:0].keyEquivalent, @"1");
+	XCTAssertEqualObjects([menu itemAtIndex:8].keyEquivalent, @"9");
+	XCTAssertEqualObjects([menu itemAtIndex:9].keyEquivalent, @"");
+	XCTAssertFalse([[menu.itemArray valueForKey:@"keyEquivalent"] containsObject:@"0"]);
+	XCTAssertEqualObjects(menu.itemArray.lastObject.title, @"Manage Notebooks…");
+	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
+		timestamp:0 windowNumber:0 context:nil characters:@"2" charactersIgnoringModifiers:@"2" isARepeat:NO keyCode:19];
+	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	XCTAssertEqual([menu itemAtIndex:1].state, NSControlStateValueOn);
+	XCTAssertEqualObjects([[main valueForKey:@"notebookButton"] titleOfSelectedItem], @"Book 2");
+	XCTAssertTrue(([self.store mergeNotes:@[] notebooks:@[ @{ @"id": @20, @"title": @"Renamed" } ]]));
+	XCTAssertEqualObjects([menu itemAtIndex:0].title, @"Renamed");
+	XCTAssertEqualObjects([menu itemAtIndex:0].keyEquivalent, @"1");
+	XCTAssertEqual([menu itemAtIndex:0].state, NSControlStateValueOn);
+	[menu performActionForItemAtIndex:0];
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	notebooks.submenu = original;
+	[main close];
+}
+
 - (void) testNotebookSwitching
 {
 	XCTAssertTrue([self.store connectAccount:@"test"]);
@@ -457,16 +2563,56 @@ static NSString* TestKey(void)
 
 	NSPopUpButton* popup = [main valueForKey:@"notebookButton"];
 	XCTAssertFalse(popup.hidden);
-	[popup selectItemAtIndex:2];
+	[popup selectItemAtIndex:1];
 	[popup sendAction:popup.action to:popup.target];
 	XCTAssertEqual(main.tableView.numberOfRows, 0);
 	XCTAssertNil(main.editor.note);
 	[main newNote:nil];
 	XCTAssertEqualObjects(main.editor.note.notebookID, @20);
+	[self.store editNote:main.editor.note text:@"Reading list"];
 	[popup selectItemAtIndex:0];
 	[popup sendAction:popup.action to:popup.target];
-	XCTAssertEqual(main.tableView.numberOfRows, 2);
-	XCTAssertEqualObjects(main.editor.note.notebookID, @20);
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	XCTAssertEqual(main.editor.note, note);
+
+	NSSearchToolbarItem* search = [main valueForKey:@"searchItem"];
+	search.searchField.stringValue = @"reading";
+	[search.searchField sendAction:search.searchField.action to:search.searchField.target];
+	XCTAssertEqual(main.tableView.numberOfRows, 0);
+	[main.notebooksMenu performActionForItemAtIndex:1];
+	XCTAssertEqualObjects(search.searchField.stringValue, @"reading");
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+	XCTAssertEqualObjects(main.editor.note.text, @"Reading list");
+	[main.notebooksMenu performActionForItemAtIndex:0];
+	XCTAssertEqual(main.tableView.numberOfRows, 0);
+	XCTAssertNil(main.editor.note);
+	[main close];
+}
+
+- (void) testSearchSeparatesLocalDraftsFromImportedNotebooks
+{
+	MBNote* draft = [self.store newNoteInNotebook:nil];
+	[self.store editNote:draft text:@"Weekend draft"];
+	NSURL* folder = [self.root URLByAppendingPathComponent:@"Travel" isDirectory:YES];
+	XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
+	XCTAssertTrue([@"Weekend trip" writeToURL:[folder URLByAppendingPathComponent:@"trip.md"] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	MBNoteImport* source = [[MBNoteImport alloc] initWithURL:folder error:NULL];
+	MBNote* imported = [self.store importNotes:source notebookID:nil error:NULL];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	XCTAssertEqual(main.editor.note, draft);
+	NSSearchToolbarItem* search = [main valueForKey:@"searchItem"];
+	search.searchField.stringValue = @"weekend";
+	[search.searchField sendAction:search.searchField.action to:search.searchField.target];
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	[main selectNotebookID:imported.notebookID];
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+	XCTAssertEqual(main.editor.note, imported);
+	[main.notebooksMenu performActionForItemAtIndex:0];
+	XCTAssertEqual(main.tableView.numberOfRows, 1);
+	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+	XCTAssertEqual(main.editor.note, draft);
 	[main close];
 }
 
@@ -521,11 +2667,14 @@ static NSString* TestKey(void)
 	[self startSync];
 	main.sync = self.sync;
 	XCTAssertFalse([[main.window.toolbar.items valueForKey:@"label"] containsObject:@"Sign in to Micro.blog"]);
+	XCTAssertFalse([[main.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"Account"]);
 	[other.textView insertText:@" + during" replacementRange:NSMakeRange(6, 0)];
 	[self.client reply:@{ @"items": @[ [self serverNote:@5 ciphertext:[MBNote encryptText:@"Other" withKey:TestKey()]] ] }];
 	XCTAssertEqual(main.tableView.numberOfRows, 2);
 	XCTAssertEqual(main.editor.note, note);
 	XCTAssertEqualObjects(main.editor.textView.string, @"Before + during");
+	XCTAssertEqual(self.client.posts, 0);
+	[[self.sync valueForKey:@"saveTimer"] fire];
 	[self.client reply:[self serverNote:@6 ciphertext:self.client.params[@"text"]]];
 	XCTAssertEqualObjects(other.note.noteID, @6);
 	XCTAssertEqual(self.client.posts, 1);

@@ -1,0 +1,9 @@
+{
+  "client_id": "https://strata.micro.blog/client.json",
+  "client_name": "Strata",
+  "client_uri": "https://strata.micro.blog/",
+  "logo_uri": "https://strata.micro.blog/uploads/2024/icon-180.png",
+  "redirect_uris": [
+    "strata://auth/callback"
+  ]
+}

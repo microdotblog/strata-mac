@@ -22,6 +22,15 @@
 	self.string = text;
 }
 
+- (void) setEditorFont:(NSFont *)font lineSpacing:(CGFloat)spacing
+{
+	NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
+	style.lineSpacing = spacing;
+	self.defaultParagraphStyle = style;
+	[self.highlightingTextStorage setBaseFont:font paragraphStyle:style];
+	self.typingAttributes = @{ NSFontAttributeName: font, NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: NSColor.textColor };
+}
+
 - (BOOL) shouldChangeTextInRange:(NSRange)affectedCharRange replacementString:(nullable NSString *)replacementString
 {
 	if (affectedCharRange.location > self.string.length || affectedCharRange.length > self.string.length - affectedCharRange.location) {

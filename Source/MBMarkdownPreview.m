@@ -1,0 +1,94 @@
+#import "MBMarkdownPreview.h"
+#import "MBEditorPreferences.h"
+
+@implementation MBMarkdownPreview
+
++ (NSAttributedString *) render:(NSString *)text preferences:(MBEditorPreferences *)preferences
+{
+	NSFont* base = preferences.font;
+	NSAttributedString* markdown = [[NSAttributedString alloc] initWithMarkdownString:text options:nil baseURL:nil error:NULL];
+	if (!markdown) {
+		return [[NSAttributedString alloc] initWithString:text attributes:@{ NSFontAttributeName: base, NSForegroundColorAttributeName: NSColor.textColor }];
+	}
+	// Foundation supplies block semantics without separators. Build a display-only
+	// string so list markers and paragraph breaks never enter the Markdown source.
+	NSMutableAttributedString* output = [NSMutableAttributedString new];
+	NSFontManager* fonts = NSFontManager.sharedFontManager;
+	__block NSInteger lastListItem = -1;
+	[markdown enumerateAttribute:NSPresentationIntentAttributeName inRange:NSMakeRange(0, markdown.length) options:0
+		usingBlock:^(NSPresentationIntent* block, NSRange range, BOOL* stop) {
+		NSPresentationIntent* listItem = nil;
+		BOOL quote = NO;
+		for (NSPresentationIntent* parent = block.parentIntent; parent; parent = parent.parentIntent) {
+			if (!listItem && parent.intentKind == NSPresentationIntentKindListItem) {
+				listItem = parent;
+			}
+			if (parent.intentKind == NSPresentationIntentKindBlockQuote) {
+				quote = YES;
+			}
+		}
+		BOOL header = block.intentKind == NSPresentationIntentKindHeader;
+		BOOL codeBlock = block.intentKind == NSPresentationIntentKindCodeBlock;
+		BOOL cell = block.intentKind == NSPresentationIntentKindTableCell;
+		BOOL bold = header || (cell && block.parentIntent.intentKind == NSPresentationIntentKindTableHeaderRow);
+		NSFont* body = base;
+		if (header) {
+			CGFloat scale = block.headerLevel == 1 ? 1.65 : (block.headerLevel == 2 ? 1.38 : 1.15);
+			body = [fonts convertFont:base toSize:round(base.pointSize * scale)];
+		}
+		NSColor* color = quote ? NSColor.secondaryLabelColor : NSColor.textColor;
+		NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
+		style.lineSpacing = preferences.lineSpacing;
+		style.paragraphSpacingBefore = !output.length ? 0 : (header ? 16 : (listItem || cell ? 4 : 10));
+		CGFloat indent = (quote ? 18 : 0) + (listItem ? 24 * MIN(5, listItem.indentationLevel) : 0);
+		style.firstLineHeadIndent = style.headIndent = indent;
+		if (output.length) {
+			NSString* separator = cell && block.column > 0 ? @"\t" : @"\n";
+			NSDictionary* previous = [output attributesAtIndex:output.length - 1 effectiveRange:NULL];
+			[output appendAttributedString:[[NSAttributedString alloc] initWithString:separator attributes:@{
+				NSFontAttributeName: previous[NSFontAttributeName], NSParagraphStyleAttributeName: previous[NSParagraphStyleAttributeName]
+			}]];
+		}
+		if (listItem && lastListItem != listItem.identity) {
+			lastListItem = listItem.identity;
+			BOOL ordered = listItem.parentIntent.intentKind == NSPresentationIntentKindOrderedList;
+			NSString* marker = ordered ? [NSString stringWithFormat:@"%ld.  ", (long)listItem.ordinal] : @"•  ";
+			style.firstLineHeadIndent -= 24;
+			[output appendAttributedString:[[NSAttributedString alloc] initWithString:marker attributes:@{
+				NSFontAttributeName: base, NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: color
+			}]];
+		}
+		[markdown enumerateAttributesInRange:range options:0 usingBlock:^(NSDictionary* attributes, NSRange run, BOOL* stopRun) {
+			NSInlinePresentationIntent intent = [attributes[NSInlinePresentationIntentAttributeName] unsignedIntegerValue];
+			BOOL code = codeBlock || (intent & NSInlinePresentationIntentCode);
+			NSFont* font = code ? [NSFont monospacedSystemFontOfSize:body.pointSize * 0.92 weight:NSFontWeightRegular] : body;
+			if (bold || (intent & NSInlinePresentationIntentStronglyEmphasized)) {
+				font = [fonts convertFont:font toHaveTrait:NSBoldFontMask];
+			}
+			if (intent & NSInlinePresentationIntentEmphasized) {
+				font = [fonts convertFont:font toHaveTrait:NSItalicFontMask];
+			}
+			NSMutableDictionary* display = [@{ NSFontAttributeName: font, NSForegroundColorAttributeName: color,
+				NSParagraphStyleAttributeName: style } mutableCopy];
+			if (code) {
+				display[NSBackgroundColorAttributeName] = [NSColor.labelColor colorWithAlphaComponent:0.07];
+			}
+			if (intent & NSInlinePresentationIntentStrikethrough) {
+				display[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+			}
+			// Never fetch remote images or open local files from a note.
+			NSURL* url = attributes[NSLinkAttributeName] ?: attributes[NSImageURLAttributeName];
+			if ([url isKindOfClass:NSURL.class] && [@[@"https", @"http", @"mailto"] containsObject:url.scheme.lowercaseString]) {
+				display[NSLinkAttributeName] = url;
+			}
+			NSString* part = [markdown.string substringWithRange:run];
+			if (codeBlock && [part hasSuffix:@"\n"] && NSMaxRange(run) == NSMaxRange(range)) {
+				part = [part substringToIndex:part.length - 1];
+			}
+			[output appendAttributedString:[[NSAttributedString alloc] initWithString:part attributes:display]];
+		}];
+	}];
+	return output;
+}
+
+@end

@@ -2,11 +2,23 @@
 
 Open `Strata.xcodeproj`, choose the Strata scheme and run on macOS 14 or later. The project includes FMDB and requires no package downloads. If necessary, choose your Apple development team in Signing & Capabilities. The optional `project.yml` is the XcodeGen source for the project.
 
-The app and its programmatic AppKit interface are Objective-C. The Markdown editor and highlighting come from Micro.blog for Mac. The small `MBNoteCrypto.swift` helper uses CryptoKit for compatibility with Micro.blog Notes.
+The app and its programmatic AppKit interface are Objective-C. The Markdown editor, highlighting, and RSCore menu helper come from Micro.blog for Mac. The small `MBNoteCrypto.swift` helper uses CryptoKit for compatibility with Micro.blog Notes.
+
+Strata hides menu icons by default and keeps notebook color squares visible. To show command icons, launch Strata with the argument `-ShowMenuIcons YES`.
 
 ## Working offline
 
-Press ⌘N to create a note. Double-click a sidebar row or press ⌘O to edit that note in its own window. Both editors use the same local note, even while Micro.blog is assigning a server ID. Search with ⌘F and bring back the main window with ⌘1.
+Press ⌘N to create a note. Double-click a note in the sidebar or select it and press Return to edit it in its own window. Both editors use the same local note, even while Micro.blog is assigning a server ID. Search with ⌘F and bring back the main window with **Window → Notes** (⇧⌘O).
+
+When you reopen Strata, the main window returns to your last notebook, note, text selection, and scroll position. Strata remembers these separately for each account on this Mac.
+
+Right-click a note or use the **Note** menu to choose **Pin to Top** or **Unpin Note**. Pins stay on this Mac and appear first in notebooks and search results.
+
+Choose **Note → Duplicate Note** (⌘D) or right-click a note and choose **Duplicate Note**. The copy opens in the same notebook with the same Markdown. It starts private and unpinned, with its own version history and no link to the original draft post.
+
+Choose **Note → Markdown Preview** (⇧⌘P) to see the rendered note. Press ⇧⌘P again or click **Edit** to return to the source. You can edit a note in one window and keep its preview open in another. Strata renders Markdown locally and shows remote images as linked descriptions.
+
+In **Strata → Settings… → General**, choose the editor font, size, line spacing, and width. Changes apply immediately to open editors and previews. Narrow, Medium, and Wide center the text at a maximum width of 540, 680, and 840 points respectively. **Restore Defaults** returns to the 15-point system font, default spacing, and full width.
 
 Strata saves each edit to SQLite and writes the Markdown copy after a short pause. ⌘S flushes pending changes. File → Show Notes Folder opens the Markdown folder. The app stores **plaintext local copies** inside its sandbox under `Library/Application Support/Strata`.
 
@@ -14,21 +26,53 @@ Strata saves each edit to SQLite and writes the Markdown copy after a short paus
 - `Notes/<local ID>.md` holds each note’s text. The filename stays the same after signing in.
 - `Notes/Conflicts/` holds backups when both the Markdown file and the database have unsaved changes to the same note.
 
-Strata imports new UTF-8 `.md` files placed directly in Notes. External edits to an already-synced note stay local until you edit the note in Strata. Use Delete Note in the app to delete a note.
+Strata imports new UTF-8 `.md` files placed directly in Notes. External edits to an already-synced note stay local until you edit the note in Strata. Use **File → Delete Note…** (⌘⌫) to delete a note.
+
+## Importing and exporting Markdown
+
+Choose **File → Open…** (⌘O) or drag a file or folder onto Strata’s Dock icon. Strata copies UTF-8 `.md`, `.txt`, and `.text` files into notes and leaves the originals untouched. A single file opens in the current notebook.
+
+A folder creates a new notebook named after the folder. Strata imports the supported files directly inside it, skipping hidden files, symbolic links, and subfolders. The notebook is available offline. When you sign in with a plan that supports new notebooks, Strata creates the notebook on Micro.blog and syncs its notes.
+
+Use **File → Export Note…** to save the active note as a UTF-8 `.md` file. **File → Export Notebook…** creates a folder in the location you choose and includes every note in the notebook, even during a search. Files use the note titles, with numbers added to distinguish duplicates. Exports are unencrypted and include local edits. They omit version history and sharing metadata.
 
 ## Micro.blog sync
 
-Choose **Sign in to Micro.blog** and open the emailed link on this Mac. Confirm the account and enter its Micro.blog Notes secret key. Strata stores the key and account token in Keychain.
+Choose **File → Sign in to Micro.blog** and approve access in the browser. Strata uses the account’s existing key on this Mac or looks for a Notes key saved to iCloud by Strata for iOS or Micro.blog for Mac. It saves the key and verified account token in the Keychain and starts syncing immediately.
+
+The shared iCloud records don’t include a Micro.blog username. If iCloud is unavailable, there’s no valid key, or there are multiple distinct keys, Strata asks you to enter the key. Strata for Mac only reads from the private CloudKit database in `iCloud.blog.micro.shared`. Even development builds use the production container to find keys saved by the released apps.
+
+If you cancel the first key prompt, you can finish setup in **Strata → Settings… → Secret Key** until you quit or sign out. Choose **Find My Key…** to open your Notes settings on Micro.blog. To replace a key on this Mac, choose **Edit**, enter the new key, then choose **Save & Sync**.
+
+Strata uses the OAuth authorization code flow with S256 PKCE. The Strata site serves `static/client.json` at [strata.micro.blog/client.json](https://strata.micro.blog/client.json) to register the `strata://auth/callback` redirect. Each attempt is valid for 20 minutes and ends if you quit the app.
 
 Strata checks all notebooks before uploading pending notes. Nonempty local notes created before sign-in are encrypted and sent to the default notebook. Shared notes keep their existing sharing state. If both the local and remote versions have changed since the last sync, Strata keeps the local version as a separate private note. Signing out leaves that account's data on disk. Its notes return to the list when you reconnect the same account.
 
-Use Account → Sync Now (⌘R) to retry after a connection failure. The sidebar shows sync status. Hover over a truncated error to read the full message.
+Strata syncs at launch, whenever you return to the app, and every two minutes. It saves edits locally as you type and uploads them after you stop typing for three seconds. Switching to another app or quitting starts the upload immediately. When you quit, Strata waits up to five seconds for uploads to finish and keeps any unsynced edits on this Mac for the next launch.
+
+Use **File → Refresh** (⇧⌘R) to sync immediately or retry after a connection failure. The sidebar shows sync status. Hover over a truncated error to read the full message.
+
+If the key unlocks some encrypted notes, Strata syncs the readable ones and reports how many it skipped. Any local copies and pending edits for skipped notes stay on this Mac. If there are unreadable notes and the key unlocks none, Strata pauses before merging or uploading anything.
+
+## Versions and sharing
+
+Right-click a synced note or use **Note → View Versions…** to browse saved versions from Micro.blog. Select a version, then use **Compare with** to choose the current note or another saved version. Red lines (−) appear only in the comparison and green lines (+) appear only in the selected version. **Copy Version** copies the selected Markdown without those markings.
+
+**Restore Version…** asks before replacing the current text, including unsynced edits. The note keeps its notebook and sharing settings. If the note is shared, its existing link will show the restored text after sync.
+
+Choose **Share…** to make a synced note available without encryption to anyone with the link. Future edits appear at the same address. Click the link at the bottom of the editor to open it, or use the Note menu to open or copy the link. **Unshare** removes the public page and encrypts the current note again.
+
+Choose **New Post…** or drag a note from the sidebar onto the Micro.blog for Mac icon in the Dock to open an editable post. A Markdown heading on the first line becomes the post title. Dragging provides a temporary Markdown copy.
+
+**Save as Draft Post** saves an unpublished, unencrypted copy to Drafts on your default blog. Saving the same note again on this Mac replaces the linked draft’s title and text, including edits made elsewhere. If you publish or delete the draft, the next save creates a new one. The original note and its sharing settings stay unchanged.
 
 ## Notebooks
 
-Use the pop-up above the sidebar to filter notes and choose where ⌘N creates a note. **All Notes** shows every notebook and creates notes in the default notebook.
+Use the **Notebooks** menu or the pop-up above the sidebar to switch notebooks. Press ⌘1 through ⌘9 for the first nine notebooks in menu order. Search (⌘F) only shows matches in the current notebook. Switching notebooks keeps the search text and updates the results. New notes and individual file imports go into the current notebook.
 
-Choose **Manage Notebooks…** from the pop-up or open **Strata → Settings…** (⌘,). Once signed in and synced, you can create a notebook, rename it, or choose one of Micro.blog’s five light and dark color pairs. Double-click a notebook to edit it. Changes require a connection to Micro.blog.
+Choose **Note → Move to Notebook** or right-click a note to move it. The current notebook stays open. The note keeps its pin and sharing status. To move a synced note into an imported folder, wait for the new notebook to sync first.
+
+Choose **Notebooks → Manage Notebooks…** or open **Strata → Settings…** (⌘,) and select **Notebooks**. Once signed in and synced, you can create a notebook, rename it, or choose one of Micro.blog’s five light and dark color pairs. Double-click a notebook to edit it. Changes require a connection to Micro.blog.
 
 Deleting a notebook also deletes its synced notes, including shared notes. Strata asks for confirmation and keeps at least one notebook. If a notebook disappears during sync, Strata preserves unsynced edits as private notes.
 

@@ -16,15 +16,25 @@
 
 + (NSColor *) colorFromHex:(NSString *)s
 {
-	if (![s isKindOfClass:NSString.class] || ![s hasPrefix:@"#"] || s.length != 7) {
+	if (![s isKindOfClass:NSString.class] || ![s hasPrefix:@"#"] || (s.length != 4 && s.length != 7 && s.length != 9)) {
 		return nil;
 	}
 	unsigned int rgb;
 	NSScanner* scanner = [NSScanner scannerWithString:[s substringFromIndex:1]];
+	scanner.charactersToBeSkipped = nil;
 	if (![scanner scanHexInt:&rgb] || !scanner.isAtEnd) {
 		return nil;
 	}
-	return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+	// Micro.blog accepts CSS #RGB, #RRGGBB and #RRGGBBAA notebook colors.
+	if (s.length == 4) {
+		return [NSColor colorWithSRGBRed:(rgb >> 8) / 15.0 green:((rgb >> 4) & 15) / 15.0 blue:(rgb & 15) / 15.0 alpha:1];
+	}
+	CGFloat alpha = 1;
+	if (s.length == 9) {
+		alpha = (rgb & 255) / 255.0;
+		rgb >>= 8;
+	}
+	return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:alpha];
 }
 
 + (NSImage *) swatchForColors:(NSDictionary *)colors
@@ -34,15 +44,15 @@
 
 - (NSImage *) swatch
 {
-	NSColor* light = self.lightColor ?: [NSColor colorNamed:@"color_highlight_background"];
-	NSColor* dark = self.darkColor ?: NSColor.secondaryLabelColor;
+	NSColor* light = self.lightColor ?: self.darkColor ?: [NSColor colorNamed:@"color_highlight_background"];
+	NSColor* dark = self.darkColor ?: light;
 	return [NSImage imageWithSize:NSMakeSize(16, 16) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-		NSBezierPath* cover = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1.5, 0.5, 13, 15) xRadius:2 yRadius:2];
-		[light setFill];
-		[cover fill];
-		[[dark colorWithAlphaComponent:0.65] setStroke];
-		[cover stroke];
-		[NSBezierPath strokeLineFromPoint:NSMakePoint(4.5, 1) toPoint:NSMakePoint(4.5, 15)];
+		NSString* match = [NSAppearance.currentDrawingAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+		NSBezierPath* square = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(rect, 1.5, 1.5) xRadius:2 yRadius:2];
+		[([match isEqual:NSAppearanceNameDarkAqua] ? dark : light) setFill];
+		[square fill];
+		[[NSColor.labelColor colorWithAlphaComponent:0.22] setStroke];
+		[square stroke];
 		return YES;
 	}];
 }

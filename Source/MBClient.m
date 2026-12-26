@@ -1,4 +1,5 @@
 #import "MBClient.h"
+#import <CloudKit/CloudKit.h>
 #import <Security/Security.h>
 
 @interface MBRedirectDelegate : NSObject <NSURLSessionTaskDelegate>
@@ -28,17 +29,6 @@
 	return self;
 }
 
-+ (NSString *) codeFromURL:(NSURL *)url
-{
-	if (![url.scheme.lowercaseString isEqual:@"strata"] || ![url.host isEqual:@"signin"] ||
-		url.user || url.password || url.port || url.query || url.fragment || url.pathComponents.count != 2) {
-		return nil;
-	}
-	NSString* code = url.lastPathComponent;
-	NSCharacterSet* invalid = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEF"] invertedSet];
-	return code.length == 32 && [code rangeOfCharacterFromSet:invalid].location == NSNotFound ? code : nil;
-}
-
 + (NSError *) errorWithMessage:(NSString *)message
 {
 	return [NSError errorWithDomain:@"Strata" code:1 userInfo:@{ NSLocalizedDescriptionKey: message }];
@@ -65,14 +55,19 @@
 	request.HTTPMethod = method;
 	[request setValue:@"Strata for Mac" forHTTPHeaderField:@"User-Agent"];
 	[request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-	if (_token && [path hasPrefix:@"/notes"]) {
+	BOOL micropub = [url.path isEqual:@"/micropub"];
+	BOOL authenticated = [path hasPrefix:@"/notes"] || micropub || [path isEqual:@"/pages/autosave"];
+	if (_token && authenticated) {
 		[request setValue:[@"Bearer " stringByAppendingString:_token] forHTTPHeaderField:@"Authorization"];
 	}
 	if (parameters.count) {
 		NSMutableArray* pairs = [NSMutableArray array];
 		for (NSString* key in parameters) {
-			NSString* encoded = [[parameters[key] description] stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet];
-			[pairs addObject:[NSString stringWithFormat:@"%@=%@", key, encoded]];
+			NSArray* values = [parameters[key] isKindOfClass:NSArray.class] ? parameters[key] : @[parameters[key]];
+			for (id value in values) {
+				NSString* encoded = [[value description] stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet];
+				[pairs addObject:[NSString stringWithFormat:@"%@=%@", key, encoded]];
+			}
 		}
 		[request setValue:@"application/x-www-form-urlencoded; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
 		request.HTTPBody = [[pairs componentsJoinedByString:@"&"] dataUsingEncoding:NSUTF8StringEncoding];
@@ -84,8 +79,11 @@
 		NSDictionary* result = [json isKindOfClass:NSDictionary.class] ? json : nil;
 		if (!error && (code < 200 || code >= 300 || !result || result[@"error"])) {
 			NSString* message = [result[@"error"] isKindOfClass:NSString.class] ? result[@"error"] : nil;
-			if (code == 401) {
-				message = @"Your session expired. Sign in again to continue syncing.";
+			if ([result[@"error_description"] isKindOfClass:NSString.class] && ([path isEqual:@"/indieauth/token"] || micropub)) {
+				message = result[@"error_description"];
+			}
+			if (code == 401 && authenticated) {
+				message = @"Your session expired. Sign in again to continue.";
 			}
 			message = message ?: [NSString stringWithFormat:@"Micro.blog returned an unexpected response (HTTP %ld).", (long)code];
 			error = [NSError errorWithDomain:@"Micro.blog" code:code userInfo:@{ NSLocalizedDescriptionKey: message }];
@@ -94,6 +92,67 @@
 			completion(error ? nil : result, error);
 		});
 	}] resume];
+}
+
+- (void) fetchCloudKeysWithCompletion:(void (^)(NSArray* keys))completion
+{
+	NSString* identifier = @"iCloud.blog.micro.shared";
+	// Builds signed without the shared container can still use manual key entry.
+	SecTaskRef task = SecTaskCreateFromSelf(NULL);
+	NSArray* containers = task ? CFBridgingRelease(SecTaskCopyValueForEntitlement(task, CFSTR("com.apple.developer.icloud-container-identifiers"), NULL)) : nil;
+	if (task) {
+		CFRelease(task);
+	}
+	if (![containers containsObject:identifier]) {
+		completion(nil);
+		return;
+	}
+
+	CKContainer* container = [CKContainer containerWithIdentifier:identifier];
+	CKQuery* query = [[CKQuery alloc] initWithRecordType:@"Setting" predicate:[NSPredicate predicateWithValue:YES]];
+	CKQueryOperation* operation = [[CKQueryOperation alloc] initWithQuery:query];
+	operation.desiredKeys = @[@"notesKey"];
+	operation.qualityOfService = NSQualityOfServiceUserInitiated;
+	NSMutableArray* keys = [NSMutableArray array];
+	__block BOOL incomplete = NO;
+	operation.recordMatchedBlock = ^(CKRecordID* recordID, CKRecord* record, NSError* error) {
+		if (error) {
+			incomplete = YES;
+		}
+		else if ([record[@"notesKey"] isKindOfClass:NSString.class]) {
+			[keys addObject:record[@"notesKey"]];
+		}
+	};
+	// Bound the wait for iCloud, including the account check. Only the first result wins.
+	__block void (^pending)(NSArray*) = completion;
+	void (^finish)(NSArray*) = ^(NSArray* result) {
+		if (pending) {
+			void (^callback)(NSArray*) = pending;
+			pending = nil;
+			callback(result);
+		}
+	};
+	operation.queryCompletionBlock = ^(CKQueryCursor* cursor, NSError* error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			finish(error || incomplete || cursor ? nil : keys);
+		});
+	};
+	[container accountStatusWithCompletionHandler:^(CKAccountStatus status, NSError* error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (error || status != CKAccountStatusAvailable) {
+				finish(nil);
+			}
+			else if (pending) {
+				[container.privateCloudDatabase addOperation:operation];
+			}
+		});
+	}];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		if (pending) {
+			[operation cancel];
+			finish(nil);
+		}
+	});
 }
 
 + (NSDictionary *) keychainQuery
@@ -117,11 +176,21 @@
 	return [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
 }
 
+- (NSDictionary *) credentialsWithSecretKey:(NSString *)key
+{
+	NSMutableDictionary* credentials = [@{ @"username": self.username, @"token": _token, @"key": key } mutableCopy];
+	credentials[@"plan"] = self.plan;
+	return credentials;
+}
+
+- (instancetype) clientWithSecretKey:(NSString *)key
+{
+	return [[[self class] alloc] initWithCredentials:[self credentialsWithSecretKey:key]];
+}
+
 - (BOOL) saveCredentials
 {
-	NSMutableDictionary* credentials = [@{ @"username": self.username, @"token": _token, @"key": self.secretKey } mutableCopy];
-	credentials[@"plan"] = self.plan;
-	NSData* data = [NSJSONSerialization dataWithJSONObject:credentials options:0 error:NULL];
+	NSData* data = [NSJSONSerialization dataWithJSONObject:[self credentialsWithSecretKey:self.secretKey] options:0 error:NULL];
 	NSDictionary* values = @{ (__bridge id)kSecValueData: data };
 	NSMutableDictionary* query = [[MBClient keychainQuery] mutableCopy];
 	OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)values);

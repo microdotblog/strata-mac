@@ -8,11 +8,12 @@ typedef void (^MBResponse)(NSDictionary* response, NSError* error);
 @property (copy, readonly) NSString* plan;
 @property (copy, readonly) NSString* secretKey;
 - (instancetype) initWithCredentials:(NSDictionary *)credentials;
+- (instancetype) clientWithSecretKey:(NSString *)key;
+- (void) fetchCloudKeysWithCompletion:(void (^)(NSArray* keys))completion;
 - (void) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion;
 + (NSDictionary *) savedCredentials;
 - (BOOL) saveCredentials;
 + (BOOL) removeCredentials;
 + (NSError *) errorWithMessage:(NSString *)message;
-+ (NSString *) codeFromURL:(NSURL *)url;
 
 @end

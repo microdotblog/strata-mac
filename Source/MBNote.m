@@ -34,13 +34,56 @@
 	return [snippet stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+- (NSURL *) sharedLink
+{
+	if (!self.isShared || self.isDeleted || !self.sharedURL.length) {
+		return nil;
+	}
+	NSURL* url = [NSURL URLWithString:self.sharedURL];
+	NSString* scheme = url.scheme.lowercaseString;
+	return url.host.length && ([scheme isEqual:@"https"] || [scheme isEqual:@"http"]) ? url : nil;
+}
+
+- (NSDictionary *) postProperties
+{
+	// Match Micro.blog for Mac's New Post command, including ATX headings.
+	NSString* body = self.text;
+	NSString* title = @"";
+	NSUInteger lineEnd, contentsEnd;
+	[body getLineStart:NULL end:&lineEnd contentsEnd:&contentsEnd forRange:NSMakeRange(0, 0)];
+	NSRegularExpression* heading = [NSRegularExpression regularExpressionWithPattern:@"^#{1,6}[\\t ]+(.+?)(?:[\\t ]+#+)?[\\t ]*$" options:0 error:NULL];
+	NSTextCheckingResult* match = [heading firstMatchInString:body options:0 range:NSMakeRange(0, contentsEnd)];
+	if (match) {
+		title = [[body substringWithRange:[match rangeAtIndex:1]] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+		if (title.length) {
+			body = [body substringFromIndex:lineEnd];
+			NSRange start = [body rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet.invertedSet];
+			body = start.location == NSNotFound ? @"" : [body substringFromIndex:start.location];
+		}
+	}
+	return @{ @"name": title, @"content": body };
+}
+
+- (NSURL *) postURL
+{
+	NSDictionary* post = self.postProperties;
+	NSCharacterSet* allowed = NSCharacterSet.alphanumericCharacterSet;
+	return [NSURL URLWithString:[NSString stringWithFormat:@"microblog://post?text=%@&title=%@",
+		[post[@"content"] stringByAddingPercentEncodingWithAllowedCharacters:allowed], [post[@"name"] stringByAddingPercentEncodingWithAllowedCharacters:allowed]]];
+}
+
 - (void) applyServerNote:(MBNote *)note
 {
 	self.noteID = note.noteID;
-	self.notebookID = note.notebookID;
+	// A refresh or an earlier save can arrive after the user moved the note.
+	if (!self.hasPendingMove || [self.notebookID isEqual:note.notebookID]) {
+		self.notebookID = note.notebookID;
+		self.hasPendingMove = NO;
+	}
 	self.isEncrypted = note.isEncrypted;
 	self.isShared = note.isShared;
 	self.sharedURL = note.sharedURL;
+	self.attachedBookISBN = note.attachedBookISBN;
 	self.attachedBookTitle = note.attachedBookTitle;
 	self.createdAt = note.createdAt;
 	self.serverDigest = note.serverDigest;
@@ -95,12 +138,32 @@
 	return [encrypted_data base64EncodedStringWithOptions:0];
 }
 
++ (NSData *) encryptedDataFromText:(NSString *)text
+{
+	// Match the web app's atob for wrapped or unpadded Base64. Reject other junk.
+	if (![text isKindOfClass:NSString.class] || !text.length) {
+		return nil;
+	}
+	NSCharacterSet* spaces = [NSCharacterSet characterSetWithCharactersInString:@" \t\r\n\f"];
+	NSString* s = text;
+	if ([s rangeOfCharacterFromSet:spaces].location != NSNotFound) {
+		s = [[s componentsSeparatedByCharactersInSet:spaces] componentsJoinedByString:@""];
+	}
+	if (s.length % 4 == 1) {
+		return nil;
+	}
+	if (s.length % 4 && ![s containsString:@"="]) {
+		s = [s stringByPaddingToLength:((s.length + 3) / 4) * 4 withString:@"=" startingAtIndex:0];
+	}
+	NSData* data = [[NSData alloc] initWithBase64EncodedString:s options:0];
+	return data.length >= 28 ? data : nil;
+}
+
 + (NSString *) decryptText:(NSString *)text withKey:(NSString *)key
 {
 	NSData* key_data = [self dataFromHexString:key];
-	NSString* s = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-	NSData* data = [[NSData alloc] initWithBase64EncodedString:s options:0];
-	if (!key_data || data.length < 28) {
+	NSData* data = [self encryptedDataFromText:text];
+	if (!key_data || !data) {
 		return nil;
 	}
 	NSData* iv = [data subdataWithRange:NSMakeRange(0, 12)];
@@ -144,8 +207,16 @@
 	note.notebookID = notebookID;
 	note.isEncrypted = [mb[@"is_encrypted"] boolValue];
 	note.isShared = [mb[@"is_shared"] isEqual:@YES];
-	note.sharedURL = [mb[@"shared_url"] isKindOfClass:NSString.class] ? mb[@"shared_url"] : nil;
-	note.attachedBookTitle = [mb[@"attached_book_title"] isKindOfClass:NSString.class] ? mb[@"attached_book_title"] : nil;
+	note.sharedURL = note.isShared && [mb[@"shared_url"] isKindOfClass:NSString.class] ? mb[@"shared_url"] : nil;
+	// A title can be returned for an empty ISBN. Only the ISBN indicates an attachment.
+	NSString* isbn = mb[@"attached_book_isbn"];
+	if ([isbn isKindOfClass:NSString.class]) {
+		isbn = [isbn stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+		if (isbn.length) {
+			note.attachedBookISBN = isbn;
+			note.attachedBookTitle = [mb[@"attached_book_title"] isKindOfClass:NSString.class] ? mb[@"attached_book_title"] : nil;
+		}
+	}
 	note.text = note.isEncrypted && text.length ? [self decryptText:text withKey:secretKey] : text;
 	if (!note.text) {
 		return nil;
