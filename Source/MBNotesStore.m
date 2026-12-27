@@ -8,6 +8,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 @interface MBNotesStore ()
 @property (strong) MBNotesDatabase* database;
 @property (strong) NSMutableArray* records;
+@property (strong) NSMutableSet* unsavedInitialNotes;
 @property (strong) NSMutableSet* pendingFiles;
 @property (strong) NSTimer* fileTimer;
 @end
@@ -61,9 +62,14 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 
 - (NSNumber *) defaultNotebookID
 {
+	return [self defaultNotebookIDForNotebooks:self.notebooks];
+}
+
+- (NSNumber *) defaultNotebookIDForNotebooks:(NSArray *)notebooks
+{
 	// Imported folders have temporary negative IDs and are never the default.
 	NSNumber* first = nil;
-	for (NSDictionary* item in self.notebooks) {
+	for (NSDictionary* item in notebooks) {
 		NSNumber* notebookID = item[@"id"];
 		if (notebookID.longLongValue > 0) {
 			if ([item[@"title"] isEqual:@"Notebook"]) {
@@ -73,6 +79,26 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 	}
 	return first;
+}
+
+- (NSArray *) initialDownloadIDsForNotebooks:(NSArray *)notebooks
+{
+	// A retry can already have the notebook list. Only cached server notes
+	// and unconfirmed creates need to wait for the complete merge.
+	for (MBNote* note in self.records) {
+		if (note.noteID || note.pendingCreate) {
+			return nil;
+		}
+	}
+	// Download the default notebook first without changing menu shortcuts.
+	NSNumber* defaultID = [self defaultNotebookIDForNotebooks:notebooks];
+	NSMutableArray* ids = [[notebooks valueForKey:@"id"] mutableCopy];
+	NSUInteger index = [ids indexOfObject:defaultID];
+	if (index != NSNotFound && index != 0) {
+		[ids removeObjectAtIndex:index];
+		[ids insertObject:defaultID atIndex:0];
+	}
+	return ids;
 }
 
 - (BOOL) connectAccount:(NSString *)username
@@ -111,6 +137,8 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 
 - (BOOL) saveNote:(MBNote *)note
 {
+	// A local change makes a first-page note durable even if a later page fails.
+	[self.unsavedInitialNotes removeObject:note];
 	if (![self.database saveNote:note username:self.username]) {
 		[self reportError:self.database.lastError];
 		[self.pendingFiles addObject:note];
@@ -356,6 +384,49 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	}
 }
 
+- (BOOL) saveServerNotebooks:(NSArray *)notebooks
+{
+	for (NSDictionary* item in self.notebooks) {
+		if ([item[@"id"] longLongValue] < 0) {
+			notebooks = [notebooks arrayByAddingObject:item];
+		}
+	}
+	if ([self.notebooks isEqual:notebooks]) {
+		return YES;
+	}
+	if (![self.database saveNotebooks:notebooks username:self.username]) {
+		[self reportError:self.database.lastError];
+		return NO;
+	}
+	_notebooks = [notebooks copy];
+	return YES;
+}
+
+- (BOOL) showInitialPage:(NSArray *)notes notebooks:(NSArray *)notebooks
+{
+	// The notebook list is complete. Cache it so edits made during the download
+	// can still be opened in their notebook after a restart.
+	if (![self saveServerNotebooks:notebooks]) {
+		return NO;
+	}
+	self.unsavedInitialNotes = [NSMutableSet setWithArray:notes];
+	[self.records addObjectsFromArray:notes];
+	[self notifyChange:nil];
+	return YES;
+}
+
+- (void) discardInitialPage
+{
+	if (self.unsavedInitialNotes.count) {
+		for (MBNote* note in self.unsavedInitialNotes) {
+			note.isDeleted = YES;
+		}
+		[self.records removeObjectsInArray:self.unsavedInitialNotes.allObjects];
+		[self notifyChange:nil];
+	}
+	self.unsavedInitialNotes = nil;
+}
+
 - (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks
 {
 	return [self mergeNotes:remote notebooks:notebooks preservingNoteIDs:nil];
@@ -363,17 +434,10 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 
 - (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks preservingNoteIDs:(NSSet *)unreadableIDs
 {
-	// Called only after all notebooks and all pages have loaded successfully.
-	for (NSDictionary* item in self.notebooks) {
-		if ([item[@"id"] longLongValue] < 0) {
-			notebooks = [notebooks arrayByAddingObject:item];
-		}
-	}
-	if (![self.database saveNotebooks:notebooks username:self.username]) {
-		[self reportError:self.database.lastError];
+	// Only a complete download can establish which remote notes were deleted.
+	if (![self saveServerNotebooks:notebooks]) {
 		return NO;
 	}
-	_notebooks = [notebooks copy];
 	NSMutableDictionary* existing = [NSMutableDictionary dictionary];
 	NSMutableDictionary* pending = [NSMutableDictionary dictionary];
 	for (MBNote* note in self.records) {
@@ -386,7 +450,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 	}
 
-	NSSet* notebookIDs = [NSSet setWithArray:[notebooks valueForKey:@"id"]];
+	NSSet* notebookIDs = [NSSet setWithArray:[self.notebooks valueForKey:@"id"]];
 	NSMutableSet* seen = [NSMutableSet set];
 	for (MBNote* incoming in remote) {
 		[seen addObject:incoming.noteID];
@@ -395,7 +459,9 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 			note.noteID = incoming.noteID;
 			note.pendingCreate = nil;
 		}
-		else {
+		// First-page objects are already in the editors. Comparing a local edit
+		// against itself would incorrectly clear its pending upload.
+		else if (note != incoming) {
 			if (note.hasPendingMove && ![notebookIDs containsObject:note.notebookID]) {
 				// The destination was deleted while offline. Keep the server location.
 				note.hasPendingMove = NO;
@@ -439,6 +505,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 	}
 
+	self.unsavedInitialNotes = nil;
 	for (MBNote* note in self.notes) {
 		// A record we couldn't read is still present on the server.
 		if ([unreadableIDs containsObject:note.noteID]) {

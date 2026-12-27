@@ -656,6 +656,98 @@ static NSString* TestKey(void)
 	XCTAssertEqual(self.store.folder.fileIDs.count, 0);
 }
 
+- (void) testFirstSyncShowsEditablePageBeforeDownloadingRemainingNotes
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[self startSync];
+	main.sync = self.sync;
+	NSMutableArray* page = [NSMutableArray array];
+	for (NSInteger i = 1; i <= 100; i++) {
+		[page addObject:[self serverNote:@(i) ciphertext:[MBNote encryptText:@"First page" withKey:TestKey()]]];
+	}
+	[self.client reply:@{ @"items": page }];
+	XCTAssertTrue([self.client.path hasSuffix:@"offset=100"]);
+	XCTAssertTrue(self.sync.busy);
+	XCTAssertFalse(self.sync.ready);
+	XCTAssertEqualObjects(main.selectedNotebookID, @10);
+	XCTAssertEqual(main.tableView.numberOfRows, 100);
+	XCTAssertEqualObjects(main.editor.textView.string, @"First page");
+	MBNote* selected = main.editor.note;
+	[main.editor.textView insertText:@" edited" replacementRange:NSMakeRange(10, 0)];
+	[self.sync pushChanges];
+	XCTAssertEqual(self.client.posts, 0);
+	[self.client reply:@{ @"items": @[[self sharedNote:@101 text:@"Last page"]] }];
+	XCTAssertEqual(main.tableView.numberOfRows, 101);
+	XCTAssertEqual(main.editor.note, selected);
+	XCTAssertEqualObjects(main.editor.textView.string, @"First page edited");
+	XCTAssertEqualObjects(self.client.params[@"id"], selected.noteID);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], selected.text);
+	[self.client reply:[self serverNote:selected.noteID ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(self.sync.busy);
+	XCTAssertTrue(self.sync.ready);
+	XCTAssertEqual(self.client.posts, 1);
+	[main close];
+	[self openStore:@"test"];
+	XCTAssertEqual(self.store.notes.count, 101);
+}
+
+- (void) testFirstSyncShowsNotebookMenuAndKeepsSelection
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	XCTAssertTrue([self.store connectAccount:@"test"]);
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	main.sync = self.sync;
+	[self.sync start];
+	NSArray* books = @[@{@"id": @20, @"title": @"Reading"}, @{@"id": @10, @"title": @"Notebook"}];
+	[self.client reply:@{ @"items": books }];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks/10?count=100&offset=0");
+	[self.client reply:@{ @"items": @[[self sharedNote:@1 text:@"First"]] }];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks/20?count=100&offset=0");
+	XCTAssertTrue(self.sync.busy);
+	NSPopUpButton* popup = [main valueForKey:@"notebookButton"];
+	XCTAssertEqualObjects(popup.titleOfSelectedItem, @"Notebook");
+	XCTAssertEqualObjects([popup itemAtIndex:0].title, @"Reading");
+	XCTAssertEqualObjects([main.viewMenu itemAtIndex:0].representedObject, @20);
+	XCTAssertEqualObjects(main.editor.note.text, @"First");
+	[main selectNotebookID:@20];
+	[self.client reply:@{ @"items": @[[self sharedNote:@2 text:@"Second"]] }];
+	XCTAssertEqualObjects(main.selectedNotebookID, @20);
+	XCTAssertEqualObjects(main.editor.note.text, @"Second");
+	XCTAssertEqual(self.store.notes.count, 2);
+
+	// An ordinary refresh must leave the existing cache intact until complete.
+	[self.sync refresh];
+	[self.client reply:@{ @"items": books }];
+	[self.client reply:@{ @"items": @[[self sharedNote:@2 text:@"Changed"]] }];
+	XCTAssertEqualObjects(main.editor.note.text, @"Second");
+	[self.client reply:nil];
+	XCTAssertEqual(self.store.notes.count, 2);
+	XCTAssertEqualObjects(main.editor.note.text, @"Second");
+	[main close];
+}
+
+- (void) testFirstPageEditsSurviveInterruptedSync
+{
+	XCTAssertTrue([self.store connectAccount:@"test"]);
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[self.sync start];
+	NSArray* books = @[@{@"id": @10, @"title": @"Notebook"}, @{@"id": @20, @"title": @"Reading"}];
+	[self.client reply:@{ @"items": books }];
+	[self.client reply:@{ @"items": @[[self sharedNote:@1 text:@"Original"], [self sharedNote:@2 text:@"Untouched"]] }];
+	XCTAssertEqual(self.store.notes.count, 2);
+	MBNote* edited = self.store.notes.firstObject;
+	[self.store editNote:edited text:@"Keep this edit"];
+	[self.client reply:nil];
+	XCTAssertNotNil(self.sync.error);
+	XCTAssertFalse(self.sync.ready);
+	XCTAssertEqual(self.client.posts, 0);
+	XCTAssertEqualObjects(self.store.notes, (@[edited]));
+	[self openStore:@"test"];
+	XCTAssertEqualObjects(self.store.notebooks, books);
+	XCTAssertEqualObjects([self.store.notes.firstObject text], @"Keep this edit");
+	XCTAssertTrue([self.store.notes.firstObject needsSync]);
+}
+
 - (void) testWrongKeyAndIncompleteSync
 {
 	MBNote* note = [self.store newNoteInNotebook:nil];
@@ -678,9 +770,18 @@ static NSString* TestKey(void)
 	}
 	[self.client reply:@{ @"items": page }];
 	XCTAssertTrue([self.client.path hasSuffix:@"offset=100"]);
+	XCTAssertEqual(self.store.notes.count, 101);
 	[self.client reply:nil];
 	XCTAssertEqual(self.client.posts, 0);
 	XCTAssertEqual(self.store.notes.count, 1);
+	[self.sync refresh];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": page }];
+	XCTAssertEqual(self.store.notes.count, 101);
+	[self.sync stop];
+	[self.client reply:@{ @"items": @[] }];
+	XCTAssertEqualObjects(self.store.notes, (@[note]));
+	XCTAssertEqual(self.client.posts, 0);
 }
 
 - (void) testWrappedAndUnpaddedNoteData

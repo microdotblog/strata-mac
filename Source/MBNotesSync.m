@@ -8,6 +8,7 @@
 @property (copy) void (^pendingCompletion)(void);
 @property (assign) BOOL refreshAfterWrite;
 @property (strong) NSArray* notebooks;
+@property (strong) NSArray* initialDownloadIDs;
 @property (strong) NSMutableArray* incoming;
 @property (strong) NSMutableSet* incomingIDs;
 @property (strong) NSMutableSet* unreadableIDs;
@@ -55,6 +56,7 @@
 	self.stopped = YES;
 	self.pendingCompletion = nil;
 	self.ready = NO;
+	[self.store discardInitialPage];
 	[self.refreshTimer invalidate];
 	[self.saveTimer invalidate];
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -327,6 +329,7 @@
 	self.incoming = nil;
 	self.incomingIDs = nil;
 	if (error) {
+		[self.store discardInitialPage];
 		// Reconcile an ambiguous write with the server before retrying.
 		self.ready = NO;
 	}
@@ -382,6 +385,7 @@
 			}
 		}
 		self.notebooks = items;
+		self.initialDownloadIDs = self.ready ? nil : [self.store initialDownloadIDsForNotebooks:items];
 		self.incomingIDs = [NSMutableSet set];
 		self.unreadableIDs = [NSMutableSet set];
 		self.unreadableDigests = [NSMutableSet set];
@@ -420,7 +424,7 @@
 		return;
 	}
 
-	NSNumber* notebook_id = self.notebooks[index][@"id"];
+	NSNumber* notebook_id = self.initialDownloadIDs ? self.initialDownloadIDs[index] : self.notebooks[index][@"id"];
 	NSString* path = [NSString stringWithFormat:@"/notes/notebooks/%@?count=100&offset=%lu", notebook_id, (unsigned long)offset];
 	[self.client request:@"GET" path:path parameters:nil completion:^(NSDictionary* response, NSError* error) {
 		if (self.stopped) {
@@ -458,6 +462,13 @@
 				self.decryptedNote = YES;
 			}
 			[self.incoming addObject:note];
+		}
+		BOOL morePages = items.count == 100 || index + 1 < self.notebooks.count;
+		if (self.initialDownloadIDs && index == 0 && offset == 0 && morePages) {
+			if (![self.store showInitialPage:self.incoming notebooks:self.notebooks]) {
+				[self finishWithError:self.store.saveError ?: [MBClient errorWithMessage:@"Could not save your notebooks."]];
+				return;
+			}
 		}
 		if (items.count == 100) {
 			[self fetchNotebook:index offset:offset + items.count];
