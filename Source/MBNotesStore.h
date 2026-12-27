@@ -32,7 +32,7 @@ extern NSNotificationName const MBNotesSaveFailed;
 - (BOOL) flush;
 - (void) saveEditorSession:(NSDictionary *)session;
 - (NSDictionary *) editorSession;
-- (void) importFiles:(NSSet *)ids;
+- (void) importFiles:(NSSet *)names;
 - (NSArray *) initialDownloadIDsForNotebooks:(NSArray *)notebooks;
 - (BOOL) showInitialPage:(NSArray *)notes notebooks:(NSArray *)notebooks;
 - (void) discardInitialPage;

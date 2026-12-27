@@ -33,10 +33,12 @@ In **Strata → Settings… → General**, choose the editor font, size, line sp
 Strata saves each edit to SQLite and writes the Markdown copy after a short pause. ⌘S flushes pending changes. **Settings → General → Show Notes Folder** reveals the Markdown folder in Finder. The app stores **plaintext local copies** inside its sandbox under `Library/Application Support/Strata`.
 
 - `Databases/Notes.db` holds the notes, notebook metadata and pending sync state.
-- `Notes/<local ID>.md` holds each note’s text. The filename stays the same after signing in.
+- `Notes/` holds one Markdown file per note. Strata uses the first line’s visible text for the filename, keeping link labels and removing Markdown formatting. Duplicate names get numbers, such as `Ideas.md` and `Ideas 2.md`.
 - `Notes/Conflicts/` holds backups when both the Markdown file and the database have unsaved changes to the same note.
 
-Strata imports new UTF-8 `.md` files placed directly in Notes. External edits to an already-synced note stay local until you edit the note in Strata. Use **File → Delete Note** (⌘⌫) to delete a note.
+The filename follows the title until you rename the file in Finder. Keep the `.md` extension and leave the file in `Notes/`. Strata remembers your custom name without changing the note’s text or sync identity. New UTF-8 `.md` files placed directly in this folder keep their original filenames.
+
+Strata picks up changes when you save a Markdown file in another editor. When sync is enabled, those edits upload after the same three-second pause as edits in Strata. Changes to shared notes appear at the existing public link. Use **File → Delete Note** (⌘⌫) to delete a note.
 
 ## Dictating notes
 

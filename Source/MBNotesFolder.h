@@ -4,9 +4,14 @@
 @interface MBNotesFolder : NSObject
 
 @property (readonly) NSURL* url;
-- (instancetype) initWithRoot:(NSURL *)root changeHandler:(void (^)(NSSet* ids))handler error:(NSError **)error;
-- (NSArray *) fileIDs;
-- (NSString *) readFile:(NSString *)localID;
+- (instancetype) initWithRoot:(NSURL *)root mappings:(NSArray *)mappings changeHandler:(void (^)(NSSet* names))handler error:(NSError **)error;
+- (NSArray *) filenames;
+- (NSString *) readFile:(NSString *)filename;
+// Maps each regular file to its note UUID, or NSNull for a new file.
+- (NSDictionary *) ownersForFilenames:(NSSet *)names;
+- (BOOL) trackFile:(NSString *)filename forNote:(MBNote *)note;
+- (void) checkForRenames:(NSArray<MBNote*> *)notes;
+- (BOOL) needsRename:(MBNote *)note;
 - (BOOL) writeNote:(MBNote *)note error:(NSError **)error;
 - (BOOL) removeNote:(MBNote *)note error:(NSError **)error;
 

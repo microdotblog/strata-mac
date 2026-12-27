@@ -2,7 +2,7 @@
 
 @interface MBNote : NSObject
 
-// The filename and editor identity never change when Micro.blog assigns an ID.
+// Editor identity is independent of the filename and the server ID.
 @property (copy) NSString* localID;
 @property (strong) NSNumber* noteID;
 @property (strong) NSNumber* notebookID;
@@ -21,12 +21,18 @@
 @property (assign) BOOL needsSync;
 @property (assign) BOOL hasPendingMove;
 @property (assign) BOOL isDeleted;
+// Older builds kept external changes local until the next edit.
 @property (assign) BOOL hasExternalEdit;
 @property (copy) NSData* serverDigest;
 @property (copy) NSData* fileDigest;
+@property (copy) NSString* filename;
+@property (strong) NSNumber* fileID;
+// Nil for files named by the user. Excludes the collision suffix and extension.
+@property (copy) NSString* generatedStem;
 @property (copy) NSString* pendingCreate;
 
 - (NSString *) title;
+- (NSString *) titleStrippingMarkdown:(BOOL)stripMarkdown;
 - (NSString *) preview;
 - (NSURL *) sharedLink;
 - (NSURL *) postURL;

@@ -34,8 +34,15 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		_notebooks = [_database notebooksForUser:_username];
 		_pendingFiles = [NSMutableSet set];
 		__weak typeof(self) weak_self = self;
-		_folder = [[MBNotesFolder alloc] initWithRoot:root changeHandler:^(NSSet* ids) {
-			[weak_self importFiles:ids];
+		NSArray* mappings = [_database fileMappings];
+		if (!mappings) {
+			if (error) {
+				*error = _database.lastError;
+			}
+			return nil;
+		}
+		_folder = [[MBNotesFolder alloc] initWithRoot:root mappings:mappings changeHandler:^(NSSet* names) {
+			[weak_self importFiles:names];
 		} error:error];
 		if (!_folder) {
 			return nil;
@@ -144,7 +151,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		[self.pendingFiles addObject:note];
 		return NO;
 	}
-	if (note.isDeleted || ![note.fileDigest isEqual:[MBNote digestForText:note.text]]) {
+	if (note.isDeleted || ![note.fileDigest isEqual:[MBNote digestForText:note.text]] || [self.folder needsRename:note]) {
 		[self.pendingFiles addObject:note];
 		if (!self.fileTimer.valid) {
 			__weak typeof(self) weak_self = self;
@@ -160,7 +167,9 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 {
 	[self.fileTimer invalidate];
 	_saveError = nil;
-	for (MBNote* note in self.pendingFiles.allObjects) {
+	NSArray* pending = self.pendingFiles.allObjects;
+	[self.folder checkForRenames:pending];
+	for (MBNote* note in pending) {
 		NSError* error = nil;
 		BOOL ok = note.isDeleted ? [self.folder removeNote:note error:&error] : [self.folder writeNote:note error:&error];
 		if (!ok) {
@@ -323,6 +332,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 {
 	note.isDeleted = YES;
 	NSError* error = nil;
+	[self.folder checkForRenames:@[note]];
 	if (![self.folder removeNote:note error:&error] || ![self.database removeNote:note]) {
 		[self reportError:error ?: self.database.lastError];
 		[self saveNote:note];
@@ -336,51 +346,66 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 
 - (void) reconcileFiles
 {
-	NSSet* ids = [NSSet setWithArray:self.folder.fileIDs];
-	[self importFiles:ids];
+	NSSet* names = [NSSet setWithArray:self.folder.filenames];
+	[self importFiles:names];
 	for (MBNote* note in self.records) {
-		if (note.isDeleted || ![ids containsObject:note.localID] || ![note.fileDigest isEqual:[MBNote digestForText:note.text]]) {
+		if (note.isDeleted || !note.filename || ![names containsObject:note.filename] ||
+			[self.folder needsRename:note] || ![note.fileDigest isEqual:[MBNote digestForText:note.text]]) {
 			[self.pendingFiles addObject:note];
 		}
 	}
 	[self flush];
 }
 
-- (void) importFiles:(NSSet *)ids
+- (void) importFiles:(NSSet *)names
 {
 	NSDictionary* by_id = [NSDictionary dictionaryWithObjects:self.records forKeys:[self.records valueForKey:@"localID"]];
-	for (NSString* local_id in ids) {
-		MBNote* note = by_id[local_id];
-		// Other accounts' Markdown files remain associated with their own SQLite rows.
-		if (note.isDeleted || (!note && [self.database containsFile:local_id])) {
+	NSDictionary* owners = [self.folder ownersForFilenames:names];
+	for (NSString* name in owners) {
+		id owner = owners[name];
+		MBNote* note = by_id[owner];
+		if (note.isDeleted || (owner != NSNull.null && !note)) {
 			continue;
 		}
-		NSString* text = [self.folder readFile:local_id];
-		if (!text || [text isEqual:note.text]) {
+		NSString* text = [self.folder readFile:name];
+		if (!text) {
 			continue;
+		}
+		BOOL existing = note != nil;
+		if (!existing) {
+			note = [[MBNote alloc] init];
+		}
+		BOOL renamed = ![note.filename isEqual:name];
+		NSNumber* previousID = note.fileID;
+		if (![self.folder trackFile:name forNote:note]) {
+			continue;
+		}
+		if (renamed) {
+			// An external name overrides title-based naming, even after restart.
+			note.generatedStem = nil;
 		}
 		NSData* digest = [MBNote digestForText:text];
-		if ([note.fileDigest isEqual:digest]) {
+		if (existing && ([text isEqual:note.text] || [note.fileDigest isEqual:digest])) {
+			if (renamed || ![previousID isEqual:note.fileID]) {
+				[self saveNote:note];
+			}
 			continue;
 		}
-		if (note && ![note.fileDigest isEqual:[MBNote digestForText:note.text]]) {
+		if (existing && ![note.fileDigest isEqual:[MBNote digestForText:note.text]]) {
 			// SQLite has a newer edit too. writeNote: keeps a conflict copy.
 			[self.pendingFiles addObject:note];
-			[self flush];
 			continue;
 		}
-		if (!note) {
-			note = [[MBNote alloc] init];
-			note.localID = local_id;
-			[self.records addObject:note];
-		}
-		note.text = text;
 		note.fileDigest = digest;
-		note.updatedAt = [NSDate date];
-		// Preserve the Mac pane's local-only external edits for synced notes.
-		note.hasExternalEdit = note.noteID != nil || note.pendingCreate != nil;
-		note.needsSync = !note.hasExternalEdit;
-		[self noteEdited:note];
+		if (existing) {
+			[self editNote:note text:text];
+		}
+		else {
+			note.text = text;
+			note.needsSync = text.length > 0;
+			[self.records addObject:note];
+			[self noteEdited:note];
+		}
 	}
 }
 

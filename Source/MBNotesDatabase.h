@@ -7,7 +7,7 @@
 - (BOOL) importNotes:(NSArray<MBNote*> *)notes notebooks:(NSArray *)books username:(NSString *)username;
 - (BOOL) replaceLocalNotebookID:(NSNumber *)localID withID:(NSNumber *)serverID notebooks:(NSArray *)books username:(NSString *)username;
 - (NSArray *) notesForUser:(NSString *)username;
-- (BOOL) containsFile:(NSString *)localID;
+- (NSArray *) fileMappings;
 - (BOOL) saveNote:(MBNote *)note username:(NSString *)username;
 - (BOOL) removeNote:(MBNote *)note;
 - (BOOL) claimLocalNotesForUser:(NSString *)username;

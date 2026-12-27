@@ -384,7 +384,7 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(imported.notebookID, @20);
 	XCTAssertEqualObjects(search.searchField.stringValue, @"");
 	XCTAssertEqual(main.tableView.selectedRow, 0);
-	XCTAssertEqualObjects([self.store.folder readFile:imported.localID], text);
+	XCTAssertEqualObjects([self.store.folder readFile:imported.filename], text);
 	[self.store editNote:imported text:@"Only in Strata"];
 	XCTAssertTrue([self.store flush]);
 	XCTAssertEqualObjects([NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL], text);
@@ -416,7 +416,7 @@ static NSString* TestKey(void)
 	XCTAssertEqual(self.store.notes.count, 3);
 	for (MBNote* note in self.store.notes) {
 		XCTAssertEqualObjects(note.notebookID, localID);
-		XCTAssertEqualObjects([self.store.folder readFile:note.localID], note.text);
+		XCTAssertEqualObjects([self.store.folder readFile:note.filename], note.text);
 	}
 	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
 	[main selectNotebookID:localID];
@@ -503,7 +503,7 @@ static NSString* TestKey(void)
 	MBNote* note = [self.store newNoteInNotebook:nil];
 	[self.store editNote:note text:@"# An idea\n\nA local note. 🌵"];
 	XCTAssertTrue([self.store flush]);
-	XCTAssertEqualObjects([self.store.folder readFile:note.localID], note.text);
+	XCTAssertEqualObjects([self.store.folder readFile:note.filename], note.text);
 	[self openStore:@""];
 	XCTAssertEqual(self.store.notes.count, 1);
 	MBNote* saved = self.store.notes.firstObject;
@@ -511,10 +511,11 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(saved.text, note.text);
 	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:@"Extra.md"];
 	XCTAssertTrue([@"From Finder" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
-	[self.store importFiles:[NSSet setWithObject:@"Extra"]];
+	[self.store importFiles:[NSSet setWithObject:@"Extra.md"]];
 	XCTAssertEqual(self.store.notes.count, 2);
+	NSString* filename = saved.filename;
 	[self.store deleteNote:saved];
-	XCTAssertNil([self.store.folder readFile:saved.localID]);
+	XCTAssertNil([self.store.folder readFile:filename]);
 	XCTAssertTrue([self.store connectAccount:@"test"]);
 	[self openStore:@""];
 	XCTAssertEqual(self.store.notes.count, 0);
@@ -522,6 +523,170 @@ static NSString* TestKey(void)
 	XCTAssertEqual(self.store.notes.count, 1);
 	XCTAssertEqualObjects([self.store.notes.firstObject text], @"From Finder");
 	XCTAssertTrue([self.store.notes.firstObject needsSync]);
+}
+
+- (void) testTitleFilenames
+{
+	MBNotesFolder* folder = self.store.folder;
+	MBNote* first = [self.store newNoteInNotebook:nil text:@"# Plans/ideas:notes.md\nBody"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(first.filename, @"Plans-ideas-notes.md");
+	MBNote* second = [self.store newNoteInNotebook:nil text:@"plans-ideas-notes\nOther"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(second.filename, @"plans-ideas-notes 2.md");
+	[self.store editNote:first text:@"# Revised"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertNil([folder readFile:@"Plans-ideas-notes.md"]);
+	XCTAssertEqualObjects([folder readFile:@"Revised.md"], first.text);
+	[self.store editNote:first text:@"# revised"];
+	[self.store editNote:second text:@"plans-ideas-notes\nNew body"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(second.filename, @"plans-ideas-notes 2.md");
+	XCTAssertTrue([folder.filenames containsObject:@"revised.md"]);
+	XCTAssertEqualObjects([folder readFile:second.filename], second.text);
+	[self openStore:@""];
+	XCTAssertEqual(self.store.notes.count, 2);
+	MBNote* blank = [self.store newNoteInNotebook:nil];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(blank.filename, @"New Note.md");
+	[self.store editNote:blank text:[@"🌵" stringByPaddingToLength:180 withString:@"🌵" startingAtIndex:0]];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertLessThanOrEqual([blank.filename lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 203);
+	XCTAssertEqualObjects([self.store.folder readFile:blank.filename], blank.text);
+}
+
+- (void) testMarkdownFilenamesUseVisibleText
+{
+	NSString* path = [@"article" stringByPaddingToLength:160 withString:@"-long" startingAtIndex:0];
+	NSString* source = [NSString stringWithFormat:@"## [**Reuters**](https://example.org/%@) on *Strata*\nBody", path];
+	MBNote* note = [self.store newNoteInNotebook:nil text:source];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(note.filename, @"Reuters on Strata.md");
+	XCTAssertEqualObjects([self.store.folder readFile:note.filename], source);
+	XCTAssertEqualObjects([[MBNoteExport alloc] initWithNote:note].name, note.filename);
+
+	MBNote* other = [self.store newNoteInNotebook:nil text:@"**Reuters on Strata**"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(other.filename, @"Reuters on Strata 2.md");
+	[self.store editNote:note text:@"**And this** is a test. Hello, one, two, three."];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(note.filename, @"And this is a test. Hello, one, two, three.md");
+	[self.store editNote:note text:@"> ![Photo](photo.jpg) and `code_name`"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(note.filename, @"Photo and code_name.md");
+}
+
+- (void) testFinderRenamePreservesSyncedNote
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[ [self serverNote:@12 ciphertext:[MBNote encryptText:@"# Title" withKey:TestKey()]] ] }];
+	MBNote* note = self.store.notes.firstObject;
+	NSString* identity = note.localID;
+	NSURL* folder = self.store.folder.url;
+	XCTAssertEqualObjects(note.filename, @"Title.md");
+	NSURL* manual = [folder URLByAppendingPathComponent:@"My own name.md"];
+	XCTAssertTrue([NSFileManager.defaultManager moveItemAtURL:[folder URLByAppendingPathComponent:note.filename] toURL:manual error:NULL]);
+	[self.store importFiles:[NSSet setWithObjects:@"Title.md", manual.lastPathComponent, nil]];
+	XCTAssertEqual(self.store.notes.count, 1);
+	XCTAssertFalse(note.needsSync);
+	XCTAssertFalse(note.hasExternalEdit);
+	XCTAssertEqualObjects(note.text, @"# Title");
+	XCTAssertEqualObjects(note.filename, manual.lastPathComponent);
+	[self openStore:@"test"];
+	note = self.store.notes.firstObject;
+	XCTAssertEqualObjects(note.localID, identity);
+	XCTAssertEqualObjects(note.noteID, @12);
+	[self.store editNote:note text:@"# Changed"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects([self.store.folder readFile:manual.lastPathComponent], note.text);
+	XCTAssertEqualObjects(self.store.folder.filenames, @[manual.lastPathComponent]);
+}
+
+- (void) testFinderCopyAndRenameWhileClosed
+{
+	MBNote* original = [self.store newNoteInNotebook:nil text:@"Original"];
+	XCTAssertTrue([self.store flush]);
+	NSURL* folder = self.store.folder.url;
+	NSURL* old = [folder URLByAppendingPathComponent:original.filename];
+	NSURL* renamed = [folder URLByAppendingPathComponent:@"Custom.md"];
+	NSURL* copy = [folder URLByAppendingPathComponent:@"Copy.md"];
+	self.store = nil;
+	XCTAssertTrue([NSFileManager.defaultManager copyItemAtURL:old toURL:copy error:NULL]);
+	XCTAssertTrue([NSFileManager.defaultManager moveItemAtURL:old toURL:renamed error:NULL]);
+	[self openStore:@""];
+	XCTAssertEqual(self.store.notes.count, 2);
+	for (MBNote* note in self.store.notes) {
+		if ([note.localID isEqual:original.localID]) {
+			XCTAssertEqualObjects(note.filename, @"Custom.md");
+			XCTAssertEqualObjects(note.fileID, original.fileID);
+		}
+		else {
+			XCTAssertEqualObjects(note.filename, @"Copy.md");
+			[self.store editNote:note text:@"Edited copy"];
+		}
+	}
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects([self.store.folder readFile:@"Custom.md"], @"Original");
+	XCTAssertEqualObjects([self.store.folder readFile:@"Copy.md"], @"Edited copy");
+	[self openStore:@""];
+	XCTAssertEqual(self.store.notes.count, 2);
+}
+
+- (void) testFinderRenameWithReplacementFileID
+{
+	MBNote* note = [self.store newNoteInNotebook:nil text:@"One"];
+	XCTAssertTrue([self.store flush]);
+	NSURL* folder = self.store.folder.url;
+	NSURL* original = [folder URLByAppendingPathComponent:note.filename];
+	NSURL* replacement = [folder URLByAppendingPathComponent:@"Renamed.md"];
+	// A copy followed by removal preserves the extended attribute but changes the inode.
+	XCTAssertTrue([NSFileManager.defaultManager copyItemAtURL:original toURL:replacement error:NULL]);
+	XCTAssertTrue([NSFileManager.defaultManager removeItemAtURL:original error:NULL]);
+	[self openStore:@""];
+	XCTAssertEqual(self.store.notes.count, 1);
+	MBNote* restored = self.store.notes.firstObject;
+	XCTAssertEqualObjects(restored.localID, note.localID);
+	XCTAssertNotEqualObjects(restored.fileID, note.fileID);
+	XCTAssertEqualObjects(restored.filename, @"Renamed.md");
+}
+
+- (void) testFinderRenameDuringPendingSave
+{
+	MBNote* note = [self.store newNoteInNotebook:nil text:@"First"];
+	XCTAssertTrue([self.store flush]);
+	NSURL* folder = self.store.folder.url;
+	NSURL* manual = [folder URLByAppendingPathComponent:@"Manual.md"];
+	[self.store editNote:note text:@"New title"];
+	XCTAssertTrue([NSFileManager.defaultManager moveItemAtURL:[folder URLByAppendingPathComponent:note.filename] toURL:manual error:NULL]);
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(note.filename, @"Manual.md");
+	XCTAssertEqualObjects([self.store.folder readFile:@"Manual.md"], @"New title");
+	[self openStore:@""];
+	XCTAssertEqual(self.store.notes.count, 1);
+	XCTAssertEqualObjects([self.store.notes.firstObject localID], note.localID);
+	[self.store deleteNote:self.store.notes.firstObject];
+	XCTAssertEqual(self.store.folder.filenames.count, 0);
+}
+
+- (void) testFilenameFallbackAndAccountIsolation
+{
+	[self openStore:@"one"];
+	MBNote* note = [self.store newNoteInNotebook:nil text:@"Title"];
+	XCTAssertTrue([self.store flush]);
+	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:note.filename];
+	XCTAssertTrue([@"Updated" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	[self.store importFiles:[NSSet setWithObject:note.filename]];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(note.filename, @"Updated.md");
+	XCTAssertEqual(self.store.notes.count, 1);
+	[self openStore:@"two"];
+	XCTAssertEqual(self.store.notes.count, 0);
+	MBNote* other = [self.store newNoteInNotebook:nil text:@"Updated"];
+	XCTAssertTrue([self.store flush]);
+	XCTAssertEqualObjects(other.filename, @"Updated 2.md");
+	[self openStore:@"one"];
+	XCTAssertEqual(self.store.notes.count, 1);
+	XCTAssertEqualObjects([self.store.notes.firstObject localID], note.localID);
 }
 
 - (void) testAutomaticRefreshAndDelayedUpload
@@ -584,7 +749,7 @@ static NSString* TestKey(void)
 	NSTimer* save = [self.sync valueForKey:@"saveTimer"];
 	[app applicationDidResignActive:[NSNotification notificationWithName:NSApplicationDidResignActiveNotification object:NSApp]];
 	XCTAssertFalse(save.valid);
-	XCTAssertEqualObjects([self.store.folder readFile:note.localID], note.text);
+	XCTAssertEqualObjects([self.store.folder readFile:note.filename], note.text);
 	XCTAssertEqual(self.client.posts, 1);
 	NSDictionary* initial = [self serverNote:@73 ciphertext:self.client.params[@"text"]];
 	[self.store editNote:note text:@"One last edit"];
@@ -669,7 +834,7 @@ static NSString* TestKey(void)
 	XCTAssertFalse(self.sync.busy);
 	XCTAssertFalse(note.needsSync);
 	XCTAssertTrue([self.store flush]);
-	XCTAssertEqualObjects([self.store.folder readFile:note.localID], note.text);
+	XCTAssertEqualObjects([self.store.folder readFile:note.filename], note.text);
 	[self.store deleteNote:note];
 	[self.sync pushChanges];
 	XCTAssertEqualObjects(self.client.method, @"DELETE");
@@ -698,7 +863,7 @@ static NSString* TestKey(void)
 	[self returnNotebooks];
 	[self.client reply:@{ @"items": @[] }];
 	XCTAssertEqual(self.store.notes.count, 0);
-	XCTAssertEqual(self.store.folder.fileIDs.count, 0);
+	XCTAssertEqual(self.store.folder.filenames.count, 0);
 }
 
 - (void) testFirstSyncShowsEditablePageBeforeDownloadingRemainingNotes
@@ -1348,7 +1513,7 @@ static NSString* TestKey(void)
 	XCTAssertTrue(original.isShared);
 	XCTAssertEqualObjects(original.noteID, @123);
 	XCTAssertTrue([self.store flush]);
-	XCTAssertEqualObjects([self.store.folder readFile:copy.localID], original.text);
+	XCTAssertEqualObjects([self.store.folder readFile:copy.filename], original.text);
 	context = [self menuForRow:0 inController:main];
 	[context performActionForItemAtIndex:[context indexOfItemWithTitle:@"Preview"]];
 	XCTAssertEqual(main.editor.note, original);
@@ -1658,9 +1823,6 @@ static NSString* TestKey(void)
 	[self startSyncWithTwoNotebooks:@[remote]];
 	MBNote* note = self.store.notes.firstObject;
 	NSString* localID = note.localID;
-	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:[localID stringByAppendingPathExtension:@"md"]];
-	XCTAssertTrue([@"External" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
-	[self.store importFiles:[NSSet setWithObject:localID]];
 	[self.store moveNote:note toNotebookID:@20];
 	[self startSyncWithTwoNotebooks:@[remote]];
 	note = self.store.notes.firstObject;
@@ -1671,8 +1833,7 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(self.client.params, (@{ @"id": @37, @"notebook_id": @20, @"text": text, @"is_encrypted": @YES }));
 	[self.client reply:remote];
 	XCTAssertFalse(note.hasPendingMove);
-	XCTAssertTrue(note.hasExternalEdit);
-	XCTAssertEqualObjects(note.text, @"External");
+	XCTAssertEqualObjects(note.text, @"Saved");
 	XCTAssertEqual(self.client.posts, 1);
 	[self openStore:@"test"];
 	XCTAssertEqualObjects([self.store.notes.firstObject notebookID], @20);
@@ -2848,7 +3009,7 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(saved.text, @"Recorded words");
 	XCTAssertTrue(saved.isEncrypted);
 	XCTAssertFalse(saved.isShared);
-	XCTAssertEqualObjects([self.store.folder readFile:saved.localID], saved.text);
+	XCTAssertEqualObjects([self.store.folder readFile:saved.filename], saved.text);
 	XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:file.path]);
 	[[self.sync valueForKey:@"saveTimer"] fire];
 	XCTAssertEqualObjects(self.client.path, @"/notes");
@@ -3326,22 +3487,111 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects([NSSet setWithArray:[self.store.notes valueForKey:@"text"]], ([NSSet setWithArray:@[ @"Local", @"Remote" ]]));
 }
 
-- (void) testExternalEditToSyncedNoteStaysLocal
+- (void) saveExternalText:(NSString *)text forNote:(MBNote *)note
+{
+	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:note.filename];
+	XCTAssertTrue([text writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+	// The folder watcher ignores writes from the app process, including XCTest.
+	[self.store importFiles:[NSSet setWithObject:note.filename]];
+}
+
+- (void) testExternalFileWatcherQueuesUpload
+{
+	[self startSync];
+	NSDictionary* remote = [self serverNote:@31 ciphertext:[MBNote encryptText:@"Title" withKey:TestKey()]];
+	[self.client reply:@{ @"items": @[remote] }];
+	MBNote* note = self.store.notes.firstObject;
+	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:note.filename];
+	NSURL* source = [self.root URLByAppendingPathComponent:@"Editor.txt"];
+	NSString* text = @"Title\nEdited outside Strata";
+	XCTAssertTrue([text writeToURL:source atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+
+	// Write from a separate process so the real FSEvents watcher handles the save.
+	NSError* error = nil;
+	NSTask* writer = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/cp"]
+		arguments:@[source.path, file.path] error:&error terminationHandler:nil];
+	XCTAssertNotNil(writer, @"%@", error);
+	[writer waitUntilExit];
+	XCTAssertEqual(writer.terminationStatus, 0);
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"posts == 1"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:7 handler:nil];
+	XCTAssertEqualObjects(note.text, text);
+	XCTAssertEqualObjects(self.client.params[@"id"], @31);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], text);
+	if (self.client.completion) {
+		[self.client reply:[self serverNote:@31 ciphertext:self.client.params[@"text"]]];
+	}
+	XCTAssertFalse(note.needsSync);
+}
+
+- (void) testExternalEditsUploadAfterLastSave
 {
 	[self startSync];
 	NSDictionary* page = @{ @"items": @[ [self serverNote:@12 ciphertext:[MBNote encryptText:@"Synced" withKey:TestKey()]] ] };
 	[self.client reply:page];
 	MBNote* note = self.store.notes.firstObject;
-	NSURL* file = [self.store.folder.url URLByAppendingPathComponent:[note.localID stringByAppendingPathExtension:@"md"]];
-	XCTAssertTrue([@"From another app" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
-	[self.store importFiles:[NSSet setWithObject:note.localID]];
-	[self.sync refresh];
+	[self saveExternalText:@"First edit" forNote:note];
+	NSTimer* first = [self.sync valueForKey:@"saveTimer"];
+	XCTAssertTrue(first.valid);
+	[self saveExternalText:@"From another app" forNote:note];
+	XCTAssertFalse(first.valid);
+	XCTAssertTrue(note.needsSync);
+	XCTAssertFalse(note.hasExternalEdit);
+	[self.sync refreshAutomatically];
 	[self returnNotebooks];
 	[self.client reply:page];
 	XCTAssertEqual(self.client.posts, 0);
 	XCTAssertEqualObjects(note.text, @"From another app");
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"posts == 1"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:5 handler:nil];
+	XCTAssertEqualObjects(self.client.params[@"id"], @12);
+	XCTAssertEqualObjects(self.client.params[@"is_encrypted"], @YES);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], note.text);
+	[self.client reply:[self serverNote:@12 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(note.needsSync);
 	[self openStore:@"test"];
 	XCTAssertEqualObjects([self.store.notes.firstObject text], @"From another app");
+	XCTAssertFalse([self.store.notes.firstObject needsSync]);
+}
+
+- (void) testExternalEditDuringFirstUpload
+{
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNote* note = [self.store newNoteInNotebook:@10 text:@"First"];
+	XCTAssertTrue([self.store flush]);
+	[self.sync pushChanges];
+	NSDictionary* saved = [self serverNote:@72 ciphertext:self.client.params[@"text"]];
+	[self saveExternalText:@"Later" forNote:note];
+	[self.client reply:saved];
+	XCTAssertEqualObjects(note.noteID, @72);
+	XCTAssertEqualObjects(note.text, @"Later");
+	XCTAssertTrue(note.needsSync);
+	XCTAssertEqual(self.client.posts, 1);
+	[[self.sync valueForKey:@"saveTimer"] fire];
+	XCTAssertEqualObjects(self.client.params[@"id"], @72);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], @"Later");
+	[self.client reply:[self serverNote:@72 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(note.needsSync);
+	XCTAssertEqual(self.store.notes.count, 1);
+}
+
+- (void) testExternalEditAndMoveSurviveRestart
+{
+	NSDictionary* remote = [self sharedNote:@37 text:@"Original"];
+	[self startSyncWithTwoNotebooks:@[remote]];
+	MBNote* note = self.store.notes.firstObject;
+	[self saveExternalText:@"Revised" forNote:note];
+	[self.store moveNote:note toNotebookID:@20];
+	[self startSyncWithTwoNotebooks:@[remote]];
+	XCTAssertEqual(self.client.posts, 1);
+	XCTAssertEqualObjects(self.client.params, (@{ @"id": @37, @"notebook_id": @20, @"text": @"Revised", @"is_encrypted": @NO }));
+	[self.client reply:[self sharedNote:@37 text:@"Revised"]];
+	MBNote* saved = self.store.notes.firstObject;
+	XCTAssertEqualObjects(saved.localID, note.localID);
+	XCTAssertEqualObjects(saved.sharedLink, note.sharedLink);
+	XCTAssertFalse(saved.needsSync);
+	XCTAssertFalse(saved.hasPendingMove);
 }
 
 - (void) testOpenEditorsDuringSignInAndFirstRefresh

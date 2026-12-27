@@ -20,9 +20,9 @@ static NSString* FileStem(NSString* title, NSString* fallback)
 	return name.length ? name : fallback;
 }
 
-static NSString* NoteStem(MBNote* note)
++ (NSString *) filenameStemForNote:(MBNote *)note
 {
-	NSString* title = note.title;
+	NSString* title = [note titleStrippingMarkdown:YES];
 	if ([title.pathExtension.lowercaseString isEqual:@"md"]) {
 		title = title.stringByDeletingPathExtension;
 	}
@@ -36,7 +36,7 @@ static NSString* NoteStem(MBNote* note)
 	}
 	self = [super init];
 	if (self) {
-		_name = [NoteStem(note) stringByAppendingString:@".md"];
+		_name = [[MBNoteExport filenameStemForNote:note] stringByAppendingString:@".md"];
 		_files = @{ _name: note.text };
 	}
 	return self;
@@ -63,7 +63,7 @@ static NSString* NoteStem(MBNote* note)
 			if (note.isDeleted || (book != notebookID && ![book isEqual:notebookID])) {
 				continue;
 			}
-			NSString* stem = NoteStem(note);
+			NSString* stem = [MBNoteExport filenameStemForNote:note];
 			NSString* name = stem;
 			for (NSUInteger i = 2; [used containsObject:name.lowercaseString]; i++) {
 				name = [NSString stringWithFormat:@"%@ %lu", stem, (unsigned long)i];

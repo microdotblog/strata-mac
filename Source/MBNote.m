@@ -18,9 +18,19 @@
 
 - (NSString *) title
 {
+	return [self titleStrippingMarkdown:NO];
+}
+
+- (NSString *) titleStrippingMarkdown:(BOOL)stripMarkdown
+{
 	NSString* line = [self.text substringToIndex:NSMaxRange([self.text lineRangeForRange:NSMakeRange(0, 0)])];
 	line = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-	if ([line hasPrefix:@"# "]) {
+	if (stripMarkdown && line.length) {
+		// Parse before shortening the title so long link destinations stay intact.
+		NSAttributedString* markdown = [[NSAttributedString alloc] initWithMarkdownString:line options:nil baseURL:nil error:NULL];
+		line = markdown.string ?: line;
+	}
+	else if ([line hasPrefix:@"# "]) {
 		line = [line substringFromIndex:2];
 	}
 	return line.length ? [line substringWithRange:[line rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, MIN(line.length, 100))]] : @"New Note";
