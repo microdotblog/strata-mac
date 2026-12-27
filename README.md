@@ -1,5 +1,7 @@
 # Strata for Mac
 
+![Strata for Mac showing a notebook of ideas, travel plans, and drafts beside an open Markdown note.](https://strata.micro.blog/uploads/2026/7cb773032c7c2d1d5d72455f.png)
+
 Open `Strata.xcodeproj`, choose the Strata scheme and run on macOS 14 or later. The project includes FMDB and uses Swift Package Manager to fetch Sparkle. If necessary, choose your Apple development team in Signing & Capabilities. The optional `project.yml` is the XcodeGen source for the project.
 
 The app and its programmatic AppKit interface are Objective-C. The Markdown editor, highlighting, and RSCore menu helper come from Micro.blog for Mac. The small `MBNoteCrypto.swift` helper uses CryptoKit for compatibility with Micro.blog Notes.
