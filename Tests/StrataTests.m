@@ -2962,6 +2962,21 @@ static NSString* TestKey(void)
 	[main close];
 }
 
+- (void) testSparkleUpdateMenuAndFeed
+{
+	NSMenu* app = [NSApp.mainMenu itemWithTitle:@"Strata"].submenu;
+	NSMenuItem* updates = [app itemWithTitle:@"Check for Updates…"];
+	XCTAssertEqual([app indexOfItem:updates], [app indexOfItemWithTitle:@"About Strata"] + 1);
+	XCTAssertEqual(updates.action, NSSelectorFromString(@"checkForUpdates:"));
+	XCTAssertTrue([updates.target isKindOfClass:NSClassFromString(@"SPUStandardUpdaterController")]);
+	XCTAssertTrue([updates.target respondsToSelector:updates.action]);
+	NSDictionary* info = NSBundle.mainBundle.infoDictionary;
+	XCTAssertEqualObjects(info[@"SUFeedURL"], @"https://s3.amazonaws.com/micro.blog/mac/strata.xml");
+	XCTAssertEqualObjects(info[@"SUEnableInstallerLauncherService"], @YES);
+	NSData* key = [[NSData alloc] initWithBase64EncodedString:info[@"SUPublicEDKey"] options:0];
+	XCTAssertEqual(key.length, 32u);
+}
+
 - (void) testFileMenuAccountCommands
 {
 	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;

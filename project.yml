@@ -4,6 +4,10 @@ options:
     macOS: "14.0"
   createIntermediateGroups: true
   generateEmptyDirectories: false
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.9.0
 settings:
   base:
     CLANG_ENABLE_OBJC_ARC: YES
@@ -19,11 +23,13 @@ targets:
     sources:
       - Source
       - Assets.xcassets
+      - Shared/Sparkle/Sparkle-LICENSE.txt
       - path: Vendor/FMDB
         excludes: ["LICENSE.txt"]
       - path: Vendor/RSCore
         excludes: ["LICENSE.txt"]
     dependencies:
+      - package: Sparkle
       - sdk: libsqlite3.tbd
       - sdk: Cocoa.framework
       - sdk: AVFoundation.framework
@@ -51,6 +57,9 @@ targets:
         NSPrincipalClass: NSApplication
         NSMicrophoneUsageDescription: Strata records audio and sends it to Micro.blog for transcription when you save a dictated note.
         NSHighResolutionCapable: true
+        SUEnableInstallerLauncherService: true
+        SUFeedURL: https://s3.amazonaws.com/micro.blog/mac/strata.xml
+        SUPublicEDKey: "aJTar4XNcdkKiBNWj4yZ2rW4rAij3j28CluzHn5Uod0="
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         CFBundleDocumentTypes:

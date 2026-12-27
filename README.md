@@ -1,10 +1,20 @@
 # Strata for Mac
 
-Open `Strata.xcodeproj`, choose the Strata scheme and run on macOS 14 or later. The project includes FMDB and requires no package downloads. If necessary, choose your Apple development team in Signing & Capabilities. The optional `project.yml` is the XcodeGen source for the project.
+Open `Strata.xcodeproj`, choose the Strata scheme and run on macOS 14 or later. The project includes FMDB and uses Swift Package Manager to fetch Sparkle. If necessary, choose your Apple development team in Signing & Capabilities. The optional `project.yml` is the XcodeGen source for the project.
 
 The app and its programmatic AppKit interface are Objective-C. The Markdown editor, highlighting, and RSCore menu helper come from Micro.blog for Mac. The small `MBNoteCrypto.swift` helper uses CryptoKit for compatibility with Micro.blog Notes.
 
 Strata hides menu icons by default and keeps notebook color squares visible. To show command icons, launch Strata with the argument `-ShowMenuIcons YES`.
+
+## App updates
+
+Choose **Strata → Check for Updates…** to check [strata.xml](https://s3.amazonaws.com/micro.blog/mac/strata.xml). Sparkle handles automatic update checks with its standard permission prompt.
+
+To prepare an update, pass the exported, notarized app and its version and build numbers to the release helper. For example, run `Scripts/release.sh /path/to/Strata.app 1.0 1`. The helper checks the app’s version and public key, then signs the ZIP using the existing Sparkle key in the Keychain, shared with Inkwell.
+
+Add a new `<item>` at the top of the channel in `strata.xml` with a title, release notes, publication date and the XML printed by the helper. Upload the ZIP first, then the feed, to `s3://micro.blog/mac/`. The script does not upload files.
+
+To verify a ZIP independently, run `Scripts/verify.sh Strata_1.0.zip "$PUBLIC_KEY" "$SIGNATURE" /path/to/Strata.app` with the app’s `SUPublicEDKey` and the enclosure’s `sparkle:edSignature`. This helper uses libsodium (`brew install libsodium`).
 
 ## Working offline
 

@@ -20,6 +20,7 @@
 		3EBCACC4FD1EE1B07AAD3CD4 /* MBNote.m in Sources */ = {isa = PBXBuildFile; fileRef = 7A53AE91EC2D20DC35973101 /* MBNote.m */; };
 		42868A4BB395DC6B2AC578E9 /* NSMenuItem+RSCore.m in Sources */ = {isa = PBXBuildFile; fileRef = 694FD1199E45796BE4261773 /* NSMenuItem+RSCore.m */; };
 		449F0E326706824F1AE58724 /* MBAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */; };
+		4F32397F644245AF7773877B /* Sparkle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = D82A6D16B767545AF9EFF2DE /* Sparkle-LICENSE.txt */; };
 		55CB61CC87890595F6315371 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 63F1211468B41C1E7922854B /* Cocoa.framework */; };
 		5B29CDDAD9F8726E77720FB6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69A42527480270430FD8B9FC /* Assets.xcassets */; };
 		5EE0A11F7162F8B4C7FB01B7 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 838B28CBF2405D6475BC7435 /* Security.framework */; };
@@ -39,6 +40,7 @@
 		ADB10A675312ED04DE83FA2E /* MBNotesController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5C82D7A06DD076519FC122FC /* MBNotesController.m */; };
 		B8F8D170266291DEC6F7128B /* MBMarkdownTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = C8869551AB8421ECE7D2EA27 /* MBMarkdownTextView.m */; };
 		C28335132DB892A73EAAE5EE /* MBNotesKeyPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = 8C0E0D50D5EAAEEC5FFB9D64 /* MBNotesKeyPanel.m */; };
+		C3D12A3347E215F4E823A775 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = E79F231F2E9B2650F46DE4DF /* Sparkle */; };
 		DF04B8EDA219606FDEED3D59 /* MBAudioNoteController.m in Sources */ = {isa = PBXBuildFile; fileRef = 68EEBE3E33B83E77E386A230 /* MBAudioNoteController.m */; };
 		E1ECDD9402989B40DA4A8554 /* FMDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 23EAECBB3453CDE88046328B /* FMDatabase.m */; };
 		E436030E98FF68E2FF225C3C /* MBNotebook.m in Sources */ = {isa = PBXBuildFile; fileRef = AF7C11F2194225761C310A14 /* MBNotebook.m */; };
@@ -130,6 +132,7 @@
 		D24B8897A0AB34310ED7A8E9 /* MBNotebook.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotebook.h; sourceTree = "<group>"; };
 		D47617B65010295F7D9C39B5 /* FMDatabasePool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabasePool.h; sourceTree = "<group>"; };
 		D59744D7FA2FFDB36BB2FB79 /* MBClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBClient.h; sourceTree = "<group>"; };
+		D82A6D16B767545AF9EFF2DE /* Sparkle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Sparkle-LICENSE.txt"; sourceTree = "<group>"; };
 		E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesTextView.m; sourceTree = "<group>"; };
 		E59187C43831268646257379 /* MBNotesFolder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesFolder.h; sourceTree = "<group>"; };
 		EC3A5A90BF9ACE5ED7A72FE7 /* StrataTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StrataTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -143,6 +146,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C3D12A3347E215F4E823A775 /* Sparkle in Frameworks */,
 				14A7FC527A725EE8D93212C2 /* libsqlite3.tbd in Frameworks */,
 				55CB61CC87890595F6315371 /* Cocoa.framework in Frameworks */,
 				29EE5EDA0649FE629193BF4B /* AVFoundation.framework in Frameworks */,
@@ -211,6 +215,14 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		B448A3A9F3860829D595B634 /* Sparkle */ = {
+			isa = PBXGroup;
+			children = (
+				D82A6D16B767545AF9EFF2DE /* Sparkle-LICENSE.txt */,
+			);
+			path = Sparkle;
+			sourceTree = "<group>";
+		};
 		C55501FB705EEF8B72799473 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -231,12 +243,21 @@
 			isa = PBXGroup;
 			children = (
 				69A42527480270430FD8B9FC /* Assets.xcassets */,
+				E27DB6D3DD28FDCBC30CFF90 /* Shared */,
 				EB36F4CCAA32503FAA9DCF0E /* Source */,
 				02B9998924DD693FDEC01A0F /* Tests */,
 				04819C313353D96ABAB09AA7 /* Vendor */,
 				C55501FB705EEF8B72799473 /* Frameworks */,
 				A679CC17D3C438D006093149 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		E27DB6D3DD28FDCBC30CFF90 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				B448A3A9F3860829D595B634 /* Sparkle */,
+			);
+			path = Shared;
 			sourceTree = "<group>";
 		};
 		EB36F4CCAA32503FAA9DCF0E /* Source */ = {
@@ -329,6 +350,7 @@
 			);
 			name = Strata;
 			packageProductDependencies = (
+				E79F231F2E9B2650F46DE4DF /* Sparkle */,
 			);
 			productName = Strata;
 			productReference = 81709F6490BA7E350860A9CA /* Strata.app */;
@@ -361,6 +383,9 @@
 			);
 			mainGroup = DCD1522F3E33930F183CE911;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B3872FAD4CE5CF961AEF9631 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A679CC17D3C438D006093149 /* Products */;
 			projectDirPath = "";
@@ -378,6 +403,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5B29CDDAD9F8726E77720FB6 /* Assets.xcassets in Resources */,
+				4F32397F644245AF7773877B /* Sparkle-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -675,6 +701,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B3872FAD4CE5CF961AEF9631 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.9.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E79F231F2E9B2650F46DE4DF /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B3872FAD4CE5CF961AEF9631 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 0308DE0E415F96CDEDC80DD4 /* Project object */;
 }

@@ -5,10 +5,12 @@
 #import "MBNoteExport.h"
 #import "NSMenuItem+RSCore.h"
 #import <AuthenticationServices/AuthenticationServices.h>
+#import <Sparkle/Sparkle.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 @interface MBAppDelegate () <ASWebAuthenticationPresentationContextProviding, NSOpenSavePanelDelegate, NSMenuDelegate>
 @property (strong) MBNotesController* main;
+@property (strong) SPUStandardUpdaterController* updaterController;
 @property (strong) NSMenu* noteMenu;
 @property (strong) NSMenuItem* duplicateNoteItem;
 @property (strong) NSMenuItem* dictateNoteItem;
@@ -30,8 +32,10 @@
 	if (![NSUserDefaults.standardUserDefaults boolForKey:@"ShowMenuIcons"]) {
 		[NSMenuItem rs_disableIcons];
 	}
+	BOOL testing = NSClassFromString(@"XCTestCase") != nil;
+	self.updaterController = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:!testing updaterDelegate:nil userDriverDelegate:nil];
 	[self setupMenus];
-	if (NSClassFromString(@"XCTestCase")) {
+	if (testing) {
 		return;
 	}
 	NSURL* support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
@@ -151,6 +155,7 @@
 	NSApp.mainMenu = [[NSMenu alloc] init];
 	NSMenu* app = [self addMenu:@"Strata"];
 	[app addItemWithTitle:@"About Strata" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+	[app addItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""].target = self.updaterController;
 	[app addItem:NSMenuItem.separatorItem];
 	[app addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","].target = self;
 	[app addItem:NSMenuItem.separatorItem];

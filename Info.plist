@@ -73,6 +73,12 @@
 	<string>Strata records audio and sends it to Micro.blog for transcription when you save a dictated note.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://s3.amazonaws.com/micro.blog/mac/strata.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>aJTar4XNcdkKiBNWj4yZ2rW4rAij3j28CluzHn5Uod0=</string>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>
