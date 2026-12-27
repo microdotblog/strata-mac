@@ -12,6 +12,95 @@
 }
 @end
 
+// One lookup owns the account check, all result pages and a single timeout.
+@interface MBCloudKeyLookup : NSObject
+@property (copy) void (^completion)(NSArray* keys);
+@property (strong) NSMutableSet* keys;
+@property (weak) CKQueryOperation* currentQuery;
+@end
+
+@implementation MBCloudKeyLookup
+
+- (void) finish:(NSArray *)keys
+{
+	void (^completion)(NSArray*) = self.completion;
+	self.completion = nil;
+	if (completion) {
+		completion(keys);
+	}
+}
+
+- (CKQueryOperation *) queryForCursor:(CKQueryCursor *)cursor
+{
+	if (cursor) {
+		return [[CKQueryOperation alloc] initWithCursor:cursor];
+	}
+	CKQuery* query = [[CKQuery alloc] initWithRecordType:@"Setting" predicate:[NSPredicate predicateWithValue:YES]];
+	return [[CKQueryOperation alloc] initWithQuery:query];
+}
+
+- (void) fetchPageAfterCursor:(CKQueryCursor *)cursor database:(CKDatabase *)database
+{
+	CKQueryOperation* operation = [self queryForCursor:cursor];
+	self.currentQuery = operation;
+	operation.desiredKeys = @[@"notesKey"];
+	operation.qualityOfService = NSQualityOfServiceUserInitiated;
+	__block BOOL incomplete = NO;
+	operation.recordMatchedBlock = ^(CKRecordID* recordID, CKRecord* record, NSError* error) {
+		if (error) {
+			incomplete = YES;
+		}
+		else if ([record[@"notesKey"] isKindOfClass:NSString.class]) {
+			[self.keys addObject:record[@"notesKey"]];
+		}
+	};
+	operation.queryCompletionBlock = ^(CKQueryCursor* nextCursor, NSError* error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!self.completion) {
+				return;
+			}
+			if (error || incomplete) {
+				[self finish:nil];
+			}
+			else if (nextCursor) {
+				// Other clients can save the same key in many Setting records.
+				// Check every page before deciding whether the key is unambiguous.
+				[self fetchPageAfterCursor:nextCursor database:database];
+			}
+			else {
+				[self finish:self.keys.allObjects];
+			}
+		});
+	};
+	[database addOperation:operation];
+}
+
+- (void) startWithContainer:(CKContainer *)container completion:(void (^)(NSArray* keys))completion
+{
+	self.completion = completion;
+	self.keys = [NSMutableSet set];
+	[container accountStatusWithCompletionHandler:^(CKAccountStatus status, NSError* error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (error || status != CKAccountStatusAvailable) {
+				[self finish:nil];
+			}
+			else if (self.completion) {
+				[self fetchPageAfterCursor:nil database:container.privateCloudDatabase];
+			}
+		});
+	}];
+	__weak typeof(self) weakSelf = self;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+		MBCloudKeyLookup* lookup = weakSelf;
+		if (lookup.completion) {
+			[lookup.currentQuery cancel];
+			[lookup finish:nil];
+		}
+	});
+}
+
+@end
+
 @implementation MBClient
 {
 	NSString* _token;
@@ -191,50 +280,7 @@
 	}
 
 	CKContainer* container = [CKContainer containerWithIdentifier:identifier];
-	CKQuery* query = [[CKQuery alloc] initWithRecordType:@"Setting" predicate:[NSPredicate predicateWithValue:YES]];
-	CKQueryOperation* operation = [[CKQueryOperation alloc] initWithQuery:query];
-	operation.desiredKeys = @[@"notesKey"];
-	operation.qualityOfService = NSQualityOfServiceUserInitiated;
-	NSMutableArray* keys = [NSMutableArray array];
-	__block BOOL incomplete = NO;
-	operation.recordMatchedBlock = ^(CKRecordID* recordID, CKRecord* record, NSError* error) {
-		if (error) {
-			incomplete = YES;
-		}
-		else if ([record[@"notesKey"] isKindOfClass:NSString.class]) {
-			[keys addObject:record[@"notesKey"]];
-		}
-	};
-	// Bound the wait for iCloud, including the account check. Only the first result wins.
-	__block void (^pending)(NSArray*) = completion;
-	void (^finish)(NSArray*) = ^(NSArray* result) {
-		if (pending) {
-			void (^callback)(NSArray*) = pending;
-			pending = nil;
-			callback(result);
-		}
-	};
-	operation.queryCompletionBlock = ^(CKQueryCursor* cursor, NSError* error) {
-		dispatch_async(dispatch_get_main_queue(), ^{
-			finish(error || incomplete || cursor ? nil : keys);
-		});
-	};
-	[container accountStatusWithCompletionHandler:^(CKAccountStatus status, NSError* error) {
-		dispatch_async(dispatch_get_main_queue(), ^{
-			if (error || status != CKAccountStatusAvailable) {
-				finish(nil);
-			}
-			else if (pending) {
-				[container.privateCloudDatabase addOperation:operation];
-			}
-		});
-	}];
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-		if (pending) {
-			[operation cancel];
-			finish(nil);
-		}
-	});
+	[[MBCloudKeyLookup new] startWithContainer:container completion:completion];
 }
 
 + (NSDictionary *) keychainQuery

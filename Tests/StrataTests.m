@@ -1,4 +1,5 @@
 #import <XCTest/XCTest.h>
+#import <CloudKit/CloudKit.h>
 #import "MBAppDelegate.h"
 #import "MBAudioNoteController.h"
 #import <AVFoundation/AVFoundation.h>
@@ -40,6 +41,50 @@ static NSString* TestKey(void)
 {
 	return [@"a0" stringByPaddingToLength:64 withString:@"ba" startingAtIndex:0];
 }
+
+@interface MBCloudKeyLookup : NSObject
+- (void) startWithContainer:(CKContainer *)container completion:(void (^)(NSArray* keys))completion;
+@end
+
+// Drive the real record and page callbacks without contacting iCloud.
+@interface StubCloudLookup : MBCloudKeyLookup
+@property (copy) NSArray* pages;
+@property (strong) NSMutableArray* cursors;
+@end
+
+@implementation StubCloudLookup
+- (void) accountStatusWithCompletionHandler:(void (^)(CKAccountStatus, NSError*))completion
+{
+	completion(CKAccountStatusAvailable, nil);
+}
+
+- (id) privateCloudDatabase
+{
+	return self;
+}
+
+- (CKQueryOperation *) queryForCursor:(CKQueryCursor *)cursor
+{
+	[self.cursors addObject:cursor ?: NSNull.null];
+	return [[CKQueryOperation alloc] init];
+}
+
+- (void) addOperation:(CKQueryOperation *)operation
+{
+	NSUInteger page = self.cursors.count - 1;
+	for (id value in self.pages[page]) {
+		CKRecord* record = [[CKRecord alloc] initWithRecordType:@"Setting"];
+		if (value == NSNull.null) {
+			operation.recordMatchedBlock(record.recordID, nil, [MBClient errorWithMessage:@"Record unavailable"]);
+		}
+		else {
+			record[@"notesKey"] = value;
+			operation.recordMatchedBlock(record.recordID, record, nil);
+		}
+	}
+	operation.queryCompletionBlock(page + 1 < self.pages.count ? (id)@(page + 1) : nil, nil);
+}
+@end
 
 @interface StubClient : MBClient
 @property (copy) NSString* path;
@@ -1047,7 +1092,12 @@ static NSString* TestKey(void)
 	[main.window.contentView layoutSubtreeIfNeeded];
 	XCTAssertGreaterThan(main.tableView.enclosingScrollView.frame.size.width, 170);
 	XCTAssertGreaterThan(main.editor.textView.enclosingScrollView.frame.size.width, 250);
-	XCTAssertTrue([main.window.toolbar.items valueForKey:@"label"] && [[main.window.toolbar.items valueForKey:@"label"] containsObject:@"Sign in to Micro.blog"]);
+	NSPredicate* accountItem = [NSPredicate predicateWithFormat:@"itemIdentifier == %@", @"Account"];
+	NSToolbarItem* account = [main.window.toolbar.items filteredArrayUsingPredicate:accountItem].firstObject;
+	NSButton* signIn = (NSButton *)account.view;
+	XCTAssertEqualObjects(signIn.title, @"Sign in to Micro.blog");
+	XCTAssertNotNil(signIn.image);
+	XCTAssertEqual(signIn.imagePosition, NSImageLeft);
 	[main newNote:nil];
 	MBNote* note = main.editor.note;
 	XCTAssertEqual(main.window.firstResponder, main.editor.textView);
@@ -2426,6 +2476,30 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(self.store.notes.firstObject, note);
 	XCTAssertEqualObjects(note.text, @"Local note");
 	[main close];
+}
+
+- (void) testCloudKeyLookupReadsAllPages
+{
+	NSString* key = [@"mkey" stringByAppendingString:TestKey()];
+	NSString* other = [@"bc" stringByPaddingToLength:64 withString:@"cd" startingAtIndex:0];
+	for (id last in @[key, other, NSNull.null]) {
+		StubCloudLookup* lookup = [[StubCloudLookup alloc] init];
+		lookup.cursors = [NSMutableArray array];
+		lookup.pages = @[@[key, key], @[key], @[last]];
+		XCTestExpectation* done = [self expectationWithDescription:@"Finished all iCloud pages"];
+		[lookup startWithContainer:(id)lookup completion:^(NSArray* keys) {
+			XCTAssertEqualObjects(lookup.cursors, (@[NSNull.null, @1, @2]));
+			if (last == NSNull.null) {
+				XCTAssertNil(keys);
+			}
+			else {
+				XCTAssertEqualObjects([NSSet setWithArray:keys], ([NSSet setWithArray:@[key, last]]));
+				XCTAssertEqual(keys.count, [last isEqual:key] ? 1u : 2u);
+			}
+			[done fulfill];
+		}];
+		[self waitForExpectationsWithTimeout:2 handler:nil];
+	}
 }
 
 - (void) testCloudKeyStartsSyncWithoutPromptAndLocalKeyWinsOnReauthorization

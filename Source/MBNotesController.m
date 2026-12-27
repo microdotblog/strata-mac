@@ -279,6 +279,10 @@
 		item.label = @"Sign in to Micro.blog";
 		NSButton* button = [NSButton buttonWithTitle:item.label target:NSApp.delegate action:@selector(signIn:)];
 		button.bezelStyle = NSBezelStyleToolbar;
+		NSImage* logo = [[NSImage imageNamed:@"Microblog"] copy];
+		logo.size = NSMakeSize(18, 18);
+		button.image = logo;
+		button.imagePosition = NSImageLeft;
 		[button sizeToFit];
 		item.view = button;
 	}
