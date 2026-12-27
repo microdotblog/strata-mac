@@ -1,5 +1,7 @@
 #import <XCTest/XCTest.h>
 #import "MBAppDelegate.h"
+#import "MBAudioNoteController.h"
+#import <AVFoundation/AVFoundation.h>
 #import "MBEditorPreferences.h"
 #import "MBMarkdownPreview.h"
 #import "MBNotesController.h"
@@ -10,9 +12,28 @@
 #import "MBSignIn.h"
 #import "MBVersionsController.h"
 
+@interface MBClient (Testing)
+- (NSURLRequest *) requestWithMethod:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters;
+@end
+
+@interface MBAudioNoteController (Testing)
+- (BOOL) prepareWriter;
+- (void) captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)buffer fromConnection:(AVCaptureConnection *)connection;
+- (void) pollForTranscript;
+- (void) uploadRecordedFile;
+@end
+
 @interface MBAppDelegate (Testing)
 - (void) requestKeyForClient:(MBClient *)account;
 - (void) signOut:(id)sender;
+@end
+
+@interface MBEditorController (Testing)
+- (void) copySharedLinkToPasteboard:(NSPasteboard *)pasteboard;
+@end
+
+@interface MBVersionsController (Testing)
+- (void) copyVersionToPasteboard:(NSPasteboard *)pasteboard;
 @end
 
 static NSString* TestKey(void)
@@ -25,6 +46,7 @@ static NSString* TestKey(void)
 @property (copy) NSString* method;
 @property (copy) NSDictionary* params;
 @property (copy) MBResponse completion;
+@property (copy) NSDictionary* verificationResponse;
 @property (assign) NSUInteger posts;
 @property (copy) NSArray* cloudKeys;
 @property (assign) NSUInteger cloudRequests;
@@ -45,8 +67,12 @@ static NSString* TestKey(void)
 	completion(self.cloudKeys);
 }
 
-- (void) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion
+- (NSURLSessionDataTask *) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion
 {
+	if (self.verificationResponse && [path isEqual:@"/account/verify"]) {
+		completion(self.verificationResponse, nil);
+		return nil;
+	}
 	NSAssert(!self.completion, @"Overlapping requests");
 	self.method = method;
 	self.path = path;
@@ -55,6 +81,7 @@ static NSString* TestKey(void)
 	if ([method isEqual:@"POST"]) {
 		self.posts++;
 	}
+	return nil;
 }
 
 - (void) reply:(NSDictionary *)json
@@ -65,6 +92,16 @@ static NSString* TestKey(void)
 	callback(json, json ? nil : [MBClient errorWithMessage:@"Offline"]);
 }
 
+@end
+
+// Stop before microphone permission. The test supplies a synthetic PCM buffer.
+@interface SyntheticAudioClient : StubClient
+@end
+
+@implementation SyntheticAudioClient
+- (void) checkDictationAccess:(void (^)(NSError* error))completion
+{
+}
 @end
 
 @interface UnwritableKeychainClient : StubClient
@@ -841,6 +878,7 @@ static NSString* TestKey(void)
 
 - (void) testRefreshShortcut
 {
+	self.client.verificationResponse = @{ @"username": @"test", @"token": @"test", @"is_using_ai": @YES };
 	[self startSync];
 	[self.client reply:@{ @"items": @[] }];
 	MBAppDelegate* app = [self appWithSync];
@@ -853,6 +891,7 @@ static NSString* TestKey(void)
 		context:nil characters:@"R" charactersIgnoringModifiers:@"R" isARepeat:NO keyCode:15];
 	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
 	refresh.target = originalTarget;
+	XCTAssertTrue(self.client.usingAI);
 	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
 	if (self.client.completion) {
 		[self returnNotebooks];
@@ -1030,8 +1069,10 @@ static NSString* TestKey(void)
 	XCTAssertNil(credentials);
 	XCTAssertEqualObjects(self.client.path, @"/account/verify");
 	XCTAssertEqualObjects(self.client.params, (@{ @"token": @"initial" }));
-	[self.client reply:@{ @"username": @"test", @"token": @"renewed", @"plan": @"standard", @"name": @"Test" }];
-	XCTAssertEqualObjects(credentials, (@{ @"username": @"test", @"token": @"renewed", @"plan": @"standard" }));
+	[self.client reply:@{ @"username": @"test", @"token": @"renewed", @"plan": @"standard", @"name": @"Test", @"is_using_ai": @YES }];
+	XCTAssertEqualObjects(credentials, (@{ @"username": @"test", @"token": @"renewed", @"plan": @"standard", @"is_using_ai": @YES }));
+	MBClient* verified = [[MBClient alloc] initWithCredentials:credentials];
+	XCTAssertTrue([verified clientWithSecretKey:TestKey()].usingAI);
 }
 
 - (void) testOAuthRejectsInvalidCallbacks
@@ -1161,8 +1202,11 @@ static NSString* TestKey(void)
 	[context performActionForItemAtIndex:[context indexOfItemWithTitle:@"Preview"]];
 	XCTAssertEqual(main.editor.note, original);
 	XCTAssertTrue(main.editor.previewing);
-	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
-	[main configureNoteMenu:menu];
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	NSMenuItem* command = [file itemWithTitle:@"Duplicate Note"];
+	XCTAssertEqual([file indexOfItem:command], [file indexOfItemWithTitle:@"Delete Note"] + 1);
+	id originalTarget = command.target;
+	command.target = main;
 	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
 		timestamp:0 windowNumber:0 context:nil characters:@"d" charactersIgnoringModifiers:@"d" isARepeat:NO keyCode:2];
 	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
@@ -1170,8 +1214,24 @@ static NSString* TestKey(void)
 	XCTAssertNotEqual(main.editor.note, original);
 	XCTAssertEqualObjects(main.editor.note.text, original.text);
 	XCTAssertFalse(main.editor.previewing);
-	[menu removeAllItems];
+	command.target = originalTarget;
+	command.representedObject = nil;
 	[main close];
+}
+
+- (void) testPreviewHeadingStyles
+{
+	NSAttributedString* result = [MBMarkdownPreview render:@"# Title\n\n## Section\n\n### Topic\n\nBody" preferences:[MBEditorPreferences new]];
+	NSArray* words = @[@"Title", @"Section", @"Topic", @"Body"];
+	NSArray* sizes = @[@23, @19, @16, @15];
+	NSArray* spacing = @[@10, @8, @6, @0];
+	for (NSUInteger i = 0; i < words.count; i++) {
+		NSUInteger index = [result.string rangeOfString:words[i]].location;
+		NSFont* font = [result attribute:NSFontAttributeName atIndex:index effectiveRange:NULL];
+		NSParagraphStyle* style = [result attribute:NSParagraphStyleAttributeName atIndex:index effectiveRange:NULL];
+		XCTAssertEqual(font.pointSize, [sizes[i] doubleValue]);
+		XCTAssertEqual(style.paragraphSpacing, [spacing[i] doubleValue]);
+	}
 }
 
 - (void) testMarkdownPreviewRendering
@@ -1179,8 +1239,6 @@ static NSString* TestKey(void)
 	NSString* text = @"# Title\n\n**Bold** and *italic*\n\n- One\n- Two\n\n1. First\n2. Second\n\n> Quote\n\n```\ncode\n```\n\n[Web](https://example.com/)\n\n[Local](file:///etc/hosts)\n\n![Image](https://example.com/img.png)";
 	NSAttributedString* result = [MBMarkdownPreview render:text preferences:[MBEditorPreferences new]];
 	XCTAssertTrue([result.string hasPrefix:@"Title\nBold and italic\n•  One\n•  Two\n1.  First\n2.  Second\nQuote\ncode\nWeb\nLocal\nImage"]);
-	NSFont* title = [result attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
-	XCTAssertGreaterThan(title.pointSize, 15);
 	for (NSString* word in @[@"Bold", @"italic", @"code"]) {
 		NSFont* font = [result attribute:NSFontAttributeName atIndex:[result.string rangeOfString:word].location effectiveRange:NULL];
 		if ([word isEqual:@"code"]) {
@@ -1202,9 +1260,10 @@ static NSString* TestKey(void)
 {
 	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
 	[main newNote:nil];
-	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
-	[main configureNoteMenu:menu];
-	NSMenuItem* preview = [menu itemWithTitle:@"Preview"];
+	NSMenuItem* view = [NSApp.mainMenu itemWithTitle:@"View"];
+	NSMenu* original = view.submenu;
+	view.submenu = main.viewMenu;
+	NSMenuItem* preview = [main.viewMenu itemWithTitle:@"Preview"];
 	XCTAssertEqualObjects(preview.keyEquivalent, @"P");
 	MBEditorController* editor = main.editor;
 	NSString* text = @"# Heading\n\nA **note**";
@@ -1219,7 +1278,7 @@ static NSString* TestKey(void)
 	XCTAssertFalse(rendered.editable);
 	XCTAssertFalse(rendered.enclosingScrollView.hidden);
 	XCTAssertEqualObjects(rendered.string, @"Heading\nA note");
-	[menu update];
+	[main.viewMenu update];
 	XCTAssertEqual(preview.state, NSControlStateValueOn);
 	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
 	XCTAssertFalse(editor.previewing);
@@ -1238,6 +1297,7 @@ static NSString* TestKey(void)
 	XCTAssertFalse(close.hidden);
 	XCTAssertEqualObjects(close.title, @"Preview");
 	XCTAssertNotNil(close.image);
+	XCTAssertEqual(close.imagePosition, NSImageLeft);
 	[close performClick:nil];
 	XCTAssertFalse(other.previewing);
 	XCTAssertTrue(close.hidden);
@@ -1245,7 +1305,7 @@ static NSString* TestKey(void)
 	[main newNote:nil];
 	XCTAssertFalse(editor.previewing);
 	XCTAssertFalse(editor.textView.enclosingScrollView.hidden);
-	[menu removeAllItems];
+	view.submenu = original;
 	[main closeEditors];
 	[main close];
 }
@@ -1293,7 +1353,11 @@ static NSString* TestKey(void)
 		}
 		XCTAssertEqualObjects(note.updatedAt, updated);
 		XCTAssertTrue(main.editor.textView.undoManager.canUndo);
-		[NSApp sendAction:NSSelectorFromString(@"resetEditorPreferences:") to:settings from:nil];
+		[family selectItemAtIndex:0];
+		[size selectItemWithTag:15];
+		[spacing selectItemWithTag:0];
+		[width selectItemWithTag:0];
+		[width sendAction:width.action to:width.target];
 		XCTAssertEqual(MBEditorPreferences.current.fontSize, 15);
 		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 0);
 		XCTAssertNil(MBEditorPreferences.current.fontFamily);
@@ -1320,9 +1384,16 @@ static NSString* TestKey(void)
 	NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Note"];
 	[main configureNoteMenu:menu];
 	XCTAssertNil([menu itemWithTitle:@"Delete Note"]);
-	XCTAssertEqual(context.numberOfItems, menu.numberOfItems + 2);
-	XCTAssertEqualObjects([menu.itemArray valueForKey:@"title"], [[context.itemArray subarrayWithRange:NSMakeRange(0, menu.numberOfItems)] valueForKey:@"title"]);
-	XCTAssertTrue([context itemAtIndex:menu.numberOfItems].isSeparatorItem);
+	XCTAssertNil([menu itemWithTitle:@"Duplicate Note"]);
+	XCTAssertNil([menu itemWithTitle:@"Preview"]);
+	XCTAssertNotNil([context itemWithTitle:@"Preview"]);
+	NSMutableArray* sharedTitles = [[context.itemArray valueForKey:@"title"] mutableCopy];
+	[sharedTitles removeObject:@"Duplicate Note"];
+	[sharedTitles removeObject:@"Preview"];
+	[sharedTitles removeLastObject];
+	[sharedTitles removeLastObject];
+	XCTAssertEqualObjects([menu.itemArray valueForKey:@"title"], sharedTitles);
+	XCTAssertTrue([context itemAtIndex:context.numberOfItems - 2].isSeparatorItem);
 	XCTAssertEqualObjects(context.itemArray.lastObject.title, @"Delete Note");
 	XCTAssertEqual([context itemAtIndex:0].representedObject, older);
 	XCTAssertFalse([context itemAtIndex:1].enabled);
@@ -1393,7 +1464,7 @@ static NSString* TestKey(void)
 	XCTAssertEqual([move itemAtIndex:0].state, NSControlStateValueOn);
 	XCTAssertFalse([move itemAtIndex:0].enabled);
 	XCTAssertTrue([move itemAtIndex:1].enabled);
-	XCTAssertEqual([move itemAtIndex:1].image, [main.notebooksMenu itemWithTitle:@"Reading"].image);
+	XCTAssertEqual([move itemAtIndex:1].image, [main.viewMenu itemWithTitle:@"Reading"].image);
 	XCTAssertEqualObjects([move itemAtIndex:1].keyEquivalent, @"");
 	[move performActionForItemAtIndex:1];
 	XCTAssertEqualObjects(older.notebookID, @20);
@@ -1592,14 +1663,22 @@ static NSString* TestKey(void)
 	[compare sendAction:compare.action to:compare.target];
 	XCTAssertTrue([preview.string containsString:@"−\tCurrent note"]);
 	XCTAssertTrue([preview.string containsString:@"+\t# My draft"]);
+	NSButton* copyButton = [versions valueForKey:@"versionCopyButton"];
+	NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+	[versions copyVersionToPasteboard:board];
+	XCTAssertEqualObjects([board stringForType:NSPasteboardTypeString], @"# My draft\nThis is the original text.");
+	[board releaseGlobally];
+	XCTAssertEqualObjects(copyButton.title, @"✓ Copied");
 	[compare selectItemAtIndex:4];
 	[compare sendAction:compare.action to:compare.target];
+	XCTAssertEqualObjects(copyButton.title, @"✓ Copied");
 	XCTAssertTrue([preview.string containsString:@"−\tPreviously shared"]);
 	XCTAssertEqualObjects([versions valueForKey:@"versionText"], @"# My draft\nThis is the original text.");
 	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:3] byExtendingSelection:NO];
+	XCTAssertEqualObjects(copyButton.title, @"Copy Version");
 	XCTAssertEqualObjects(preview.string, @"");
 	XCTAssertFalse(restore.enabled);
-	XCTAssertFalse([[versions valueForKey:@"versionCopyButton"] isEnabled]);
+	XCTAssertFalse(copyButton.enabled);
 	XCTAssertEqualObjects(main.editor.note.text, @"Current note");
 	XCTAssertFalse(main.editor.note.needsSync);
 	XCTAssertEqual(self.client.posts, 0);
@@ -1684,11 +1763,21 @@ static NSString* TestKey(void)
 	note.isShared = YES;
 	note.sharedURL = [@"https://example.org/notes/" stringByPaddingToLength:200 withString:@"a" startingAtIndex:0];
 	NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
-	[MBEditorController writeLinkForNote:note toPasteboard:board];
+	MBEditorController* editor = [[MBEditorController alloc] initWithStore:self.store];
+	editor.note = note;
+	[editor loadViewIfNeeded];
+	NSButton* button = [editor valueForKey:@"linkCopyButton"];
+	[editor copySharedLinkToPasteboard:board];
+	XCTAssertEqualObjects(button.title, @"✓ Copied");
 	XCTAssertEqualObjects([board stringForType:NSPasteboardTypeString], note.sharedURL);
+	[self.store notifyChange:note];
+	XCTAssertEqualObjects(button.title, @"✓ Copied");
+	note.sharedURL = @"https://example.org/notes/updated.html";
+	[self.store notifyChange:note];
+	XCTAssertEqualObjects(button.title, @"Copy");
 	NSInteger count = board.changeCount;
 	note.isShared = NO;
-	[MBEditorController writeLinkForNote:note toPasteboard:board];
+	XCTAssertFalse([MBEditorController writeLinkForNote:note toPasteboard:board]);
 	XCTAssertEqual(board.changeCount, count);
 	[board releaseGlobally];
 }
@@ -1723,6 +1812,8 @@ static NSString* TestKey(void)
 	NSTextField* footer = [main.editor valueForKey:@"sharedLink"];
 	NSButton* button = [main.editor valueForKey:@"linkCopyButton"];
 	XCTAssertFalse(button.hidden);
+	XCTAssertEqualObjects(button.title, @"Copy");
+	XCTAssertEqual(button.controlSize, NSControlSizeMini);
 	XCTAssertEqual(button.target, main.editor);
 	XCTAssertGreaterThanOrEqual(NSMinX(button.frame), NSMaxX(footer.frame));
 	XCTAssertEqualWithAccuracy(NSMidY(button.frame), NSMidY(label.frame), 1);
@@ -1734,6 +1825,7 @@ static NSString* TestKey(void)
 	XCTAssertTrue(footer.usesSingleLineMode);
 	XCTAssertEqualObjects(footer.stringValue, @"https://example.org/notes/test.html");
 	XCTAssertEqualObjects([footer.attributedStringValue attribute:NSLinkAttributeName atIndex:0 effectiveRange:NULL], note.sharedLink);
+	XCTAssertEqualObjects([footer.attributedStringValue attribute:NSCursorAttributeName atIndex:0 effectiveRange:NULL], NSCursor.arrowCursor);
 	[self.store editNote:note text:@"Shared edit"];
 	[self.sync pushChanges];
 	XCTAssertEqualObjects(self.client.params[@"text"], @"Shared edit");
@@ -2336,6 +2428,8 @@ static NSString* TestKey(void)
 		}
 	}
 	XCTAssertEqual(folder.target, settings);
+	XCTAssertNotNil(folder.image);
+	XCTAssertEqual(folder.imagePosition, NSImageLeft);
 	XCTAssertEqualObjects(NSStringFromSelector(folder.action), @"showNotesFolder:");
 	[settings showNotebooks:nil];
 	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Notebooks");
@@ -2416,8 +2510,11 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(self.client.secretKey, TestKey());
 	[edit performClick:nil];
 	field.stringValue = @"discard";
-	NSMenuItem* manage = [main.notebooksMenu itemWithTitle:@"Manage Notebooks…"];
-	[NSApp sendAction:manage.action to:manage.target from:manage];
+	NSPopUpButton* picker = [main valueForKey:@"notebookButton"];
+	NSMenuItem* selected = picker.selectedItem;
+	[picker selectItemWithTitle:@"Manage Notebooks…"];
+	[picker sendAction:picker.action to:picker.target];
+	XCTAssertEqual(picker.selectedItem, selected);
 	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Notebooks");
 	XCTAssertEqualObjects(field.stringValue, @"");
 	[NSApp sendAction:key.action to:key.target from:key];
@@ -2441,6 +2538,199 @@ static NSString* TestKey(void)
 	field.stringValue = @"discard";
 	[main closeEditors];
 	XCTAssertEqualObjects(field.stringValue, @"");
+	[main close];
+}
+
+- (void) testDictationToolbarAndAccess
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
+	MBAppDelegate<NSMenuDelegate>* delegate = (MBAppDelegate<NSMenuDelegate>*)file.delegate;
+	NSMenuItem* command = [file itemWithTitle:@"Dictate Note…"];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertTrue(command.hidden);
+	XCTAssertFalse([[main.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"DictateNote"]);
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	main.sync = self.sync;
+	[delegate setValue:self.client forKey:@"client"];
+	NSNotification* activation = [NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:NSApp];
+	[delegate applicationDidBecomeActive:activation];
+	[self.client checkDictationAccess:nil];
+	XCTAssertEqualObjects(self.client.path, @"/account/verify");
+	[self.client reply:@{ @"username": @"test", @"token": @"test", @"is_using_ai": @NO }];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertTrue(command.hidden);
+	XCTAssertFalse([[main.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"DictateNote"]);
+	[main dictateNote:nil];
+	XCTAssertNil(main.window.attachedSheet);
+
+	[delegate applicationDidBecomeActive:activation];
+	[self.client reply:@{ @"username": @"test", @"token": @"test", @"is_using_ai": @YES }];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertFalse(command.hidden);
+	NSArray* identifiers = [main.window.toolbar.items valueForKey:@"itemIdentifier"];
+	NSUInteger index = [identifiers indexOfObject:@"NewNote"];
+	XCTAssertEqualObjects(identifiers[index + 1], @"DictateNote");
+	NSToolbarItem* mic = main.window.toolbar.items[index + 1];
+	XCTAssertNotNil(mic.image);
+	XCTAssertEqual(mic.action, @selector(dictateNote:));
+	XCTAssertEqual(command.action, mic.action);
+	[NSApp sendAction:mic.action to:mic.target from:mic];
+	MBAudioNoteController* audio = [[main valueForKey:@"audioNotes"] anyObject];
+	XCTAssertEqual(main.window.attachedSheet, audio.window);
+	XCTAssertEqualObjects(self.client.path, @"/account/verify");
+	[self.client reply:@{ @"username": @"test", @"token": @"test", @"is_using_ai": @NO }];
+	[delegate menuNeedsUpdate:file];
+	XCTAssertTrue(command.hidden);
+	XCTAssertFalse([[main.window.toolbar.items valueForKey:@"itemIdentifier"] containsObject:@"DictateNote"]);
+	[delegate setValue:nil forKey:@"client"];
+	XCTAssertTrue([[[audio valueForKey:@"statusField"] stringValue] containsString:@"Enable AI"]);
+	XCTAssertFalse([[audio valueForKey:@"uploadButton"] isEnabled]);
+	[audio cancel:nil];
+	XCTAssertEqual([[main valueForKey:@"audioNotes"] count], 0u);
+	XCTAssertNil(self.client.completion);
+	XCTAssertEqual(self.store.notes.count, 0u);
+	[main close];
+}
+
+- (void) testDictationRecordingAndTranscription
+{
+	self.client = [[SyntheticAudioClient alloc] initWithCredentials:@{ @"username": @"test", @"token": @"test", @"key": TestKey(), @"is_using_ai": @YES }];
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	NSArray* books = @[@{@"id": @10, @"title": @"Notebook"}, @{@"id": @20, @"title": @"Reading"}];
+	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	[main selectNotebookID:@20];
+	[main dictateNote:nil];
+	MBAudioNoteController* audio = [[main valueForKey:@"audioNotes"] anyObject];
+	NSButton* save = [audio valueForKey:@"uploadButton"];
+	XCTAssertFalse(save.enabled);
+	NSURL* file = [self.root URLByAppendingPathComponent:@"test.m4a"];
+	[audio setValue:file forKey:@"fileURL"];
+	dispatch_queue_t queue = [audio valueForKey:@"captureQueue"];
+	dispatch_sync(queue, ^{
+		XCTAssertTrue([audio prepareWriter]);
+		AudioStreamBasicDescription format = { .mSampleRate = 44100, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4, .mChannelsPerFrame = 1, .mBitsPerChannel = 32 };
+		CMAudioFormatDescriptionRef description = NULL;
+		XCTAssertEqual(CMAudioFormatDescriptionCreate(NULL, &format, 0, NULL, 0, NULL, NULL, &description), noErr);
+		CMBlockBufferRef block = NULL;
+		XCTAssertEqual(CMBlockBufferCreateWithMemoryBlock(NULL, NULL, 4096 * sizeof(float), NULL, NULL, 0, 4096 * sizeof(float), 0, &block), noErr);
+		float samples[4096];
+		for (NSUInteger i = 0; i < 4096; i++) {
+			samples[i] = 0.5 * sin(i * 2 * M_PI * 440 / 44100);
+		}
+		CMBlockBufferReplaceDataBytes(samples, block, 0, sizeof(samples));
+		CMSampleBufferRef buffer = NULL;
+		XCTAssertEqual(CMAudioSampleBufferCreateReadyWithPacketDescriptions(NULL, block, description, 4096, CMTimeMake(0, 44100), NULL, &buffer), noErr);
+		[audio captureOutput:nil didOutputSampleBuffer:buffer fromConnection:nil];
+		CFRelease(buffer);
+		CFRelease(block);
+		CFRelease(description);
+	});
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"enabled == YES"] evaluatedWithObject:save handler:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	NSArray* levels = [[audio valueForKey:@"waveformView"] valueForKey:@"levels"];
+	XCTAssertEqualWithAccuracy([levels.lastObject floatValue], 0.5, 0.01);
+	[save performClick:nil];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"path == '/notes/audio'"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:5 handler:nil];
+	XCTAssertEqualObjects(self.client.method, @"POST");
+	NSData* data = self.client.params[@"file"];
+	XCTAssertGreaterThan(data.length, 0u);
+	NSURLRequest* upload = [self.client requestWithMethod:@"POST" path:self.client.path parameters:self.client.params];
+	XCTAssertEqualObjects([upload valueForHTTPHeaderField:@"Authorization"], @"Bearer test");
+	XCTAssertTrue([[upload valueForHTTPHeaderField:@"Content-Type"] hasPrefix:@"multipart/form-data; boundary="]);
+	XCTAssertNotEqual([upload.HTTPBody rangeOfData:data options:0 range:NSMakeRange(0, upload.HTTPBody.length)].location, NSNotFound);
+	[self.client reply:nil];
+	XCTAssertTrue(save.enabled);
+	[save performClick:nil];
+	[self expectationForPredicate:[NSPredicate predicateWithFormat:@"posts == 2"] evaluatedWithObject:self.client handler:nil];
+	[self waitForExpectationsWithTimeout:3 handler:nil];
+	XCTAssertEqualObjects(self.client.params[@"file"], data);
+	[self.client reply:@{ @"id": @"ours" }];
+	XCTAssertTrue(audio.isProcessing);
+	XCTAssertEqualObjects([[main valueForKey:@"spinner"] toolTip], @"Transcribing audio…");
+	[main selectNotebookID:@10];
+	[main newNote:nil];
+	MBNote* current = main.editor.note;
+	[audio pollForTranscript];
+	XCTAssertEqualObjects(self.client.method, @"GET");
+	XCTAssertEqualObjects(self.client.path, @"/notes/audio");
+	[self.client reply:@{ @"tasks": @[@{@"id": @"other", @"status": @"completed", @"text": @"Ignore"}] }];
+	XCTAssertEqual(self.store.notes.count, 1u);
+	[audio pollForTranscript];
+	[self.client reply:@{ @"tasks": @[@{@"id": @"ours", @"status": @"completed", @"text": @"Recorded words"}] }];
+	XCTAssertFalse(audio.isProcessing);
+	XCTAssertNil([[main valueForKey:@"spinner"] toolTip]);
+	XCTAssertEqual(main.editor.note, current);
+	XCTAssertEqualObjects(main.selectedNotebookID, @10);
+	XCTAssertEqual(self.store.notes.count, 2u);
+	MBNote* saved = self.store.notes.firstObject;
+	XCTAssertEqualObjects(saved.notebookID, @20);
+	XCTAssertEqualObjects(saved.text, @"Recorded words");
+	XCTAssertTrue(saved.isEncrypted);
+	XCTAssertFalse(saved.isShared);
+	XCTAssertEqualObjects([self.store.folder readFile:saved.localID], saved.text);
+	XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:file.path]);
+	[[self.sync valueForKey:@"saveTimer"] fire];
+	XCTAssertEqualObjects(self.client.path, @"/notes");
+	XCTAssertEqualObjects(self.client.params[@"notebook_id"], @20);
+	XCTAssertEqualObjects(self.client.params[@"is_encrypted"], @YES);
+	XCTAssertEqualObjects([MBNote decryptText:self.client.params[@"text"] withKey:TestKey()], saved.text);
+	[self.client reply:[self serverNote:@88 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(saved.needsSync);
+	[main close];
+}
+
+- (void) testDictationTranscriptionErrors
+{
+	NSArray* responses = @[
+		@{ @"tasks": @[@{ @"id": @"ours", @"status": @"failed", @"error": @"Transcription failed" }] },
+		@{ @"tasks": @[@{ @"id": @"ours", @"status": @"completed", @"text": @"  \n" }] },
+		@{ @"tasks": NSNull.null }
+	];
+	for (NSDictionary* response in responses) {
+		__block NSError* failure;
+		MBAudioNoteController* audio = [[MBAudioNoteController alloc] initWithClient:self.client completion:^(NSString* text, NSError* error) {
+			XCTAssertNil(text);
+			failure = error;
+		}];
+		[audio setValue:@"ours" forKey:@"audioID"];
+		[audio setValue:[NSDate date] forKey:@"pollingStartedAt"];
+		[audio pollForTranscript];
+		[self.client reply:nil];
+		XCTAssertTrue(audio.isProcessing);
+		XCTAssertNil(failure);
+		[audio pollForTranscript];
+		[self.client reply:response];
+		XCTAssertFalse(audio.isProcessing);
+		XCTAssertNotNil(failure);
+	}
+}
+
+- (void) testDictationCancellationAndLateResponse
+{
+	self.client = [[SyntheticAudioClient alloc] initWithCredentials:@{ @"username": @"test", @"token": @"test", @"key": TestKey(), @"is_using_ai": @YES }];
+	[self startSync];
+	[self.client reply:@{ @"items": @[] }];
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	main.sync = self.sync;
+	[main dictateNote:nil];
+	MBAudioNoteController* audio = [[main valueForKey:@"audioNotes"] anyObject];
+	NSURL* file = [self.root URLByAppendingPathComponent:@"test.m4a"];
+	XCTAssertTrue([[@"audio" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:file atomically:YES]);
+	[audio setValue:file forKey:@"fileURL"];
+	[audio uploadRecordedFile];
+	[self.client reply:@{ @"id": @"task" }];
+	[audio pollForTranscript];
+	main.sync = nil;
+	XCTAssertFalse(audio.isProcessing);
+	[self.client reply:@{ @"tasks": @[@{@"id": @"task", @"status": @"completed", @"text": @"Too late"}] }];
+	XCTAssertEqual(self.store.notes.count, 0u);
+	XCTAssertEqual([[main valueForKey:@"audioNotes"] count], 0u);
 	[main close];
 }
 
@@ -2652,8 +2942,8 @@ static NSString* TestKey(void)
 	NSImage* swatch = popup.selectedItem.image;
 	XCTAssertNotNil(swatch);
 	XCTAssertFalse(swatch.isTemplate);
-	XCTAssertEqualObjects([main.notebooksMenu itemWithTitle:@"Reading"].image, swatch);
-	XCTAssertNil([main.notebooksMenu itemWithTitle:@"All Notes"]);
+	XCTAssertEqualObjects([main.viewMenu itemWithTitle:@"Reading"].image, swatch);
+	XCTAssertNil([main.viewMenu itemWithTitle:@"All Notes"]);
 	XCTAssertNil([popup itemWithTitle:@"All Notes"]);
 	for (NSString* appearance in @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]) {
 		NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:16
@@ -2677,7 +2967,7 @@ static NSString* TestKey(void)
 	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
 	MBAppDelegate<NSMenuDelegate>* delegate = (MBAppDelegate<NSMenuDelegate>*)file.delegate;
 	NSMenuItem* signIn = [file itemWithTitle:@"Sign in to Micro.blog…"];
-	NSMenuItem* signOut = [file itemWithTitle:@"Sign Out…"];
+	NSMenuItem* signOut = [file itemWithTitle:@"Sign Out"];
 	[delegate menuNeedsUpdate:file];
 	XCTAssertFalse(signIn.hidden);
 	XCTAssertTrue(signOut.hidden);
@@ -2701,10 +2991,10 @@ static NSString* TestKey(void)
 - (void) testFileMenuAndNotebookShortcuts
 {
 	NSArray* titles = [NSApp.mainMenu.itemArray valueForKey:@"title"];
-	XCTAssertEqualObjects([titles subarrayWithRange:NSMakeRange(1, 5)], (@[ @"File", @"Edit", @"Notebooks", @"Note", @"Format" ]));
+	XCTAssertEqualObjects([titles subarrayWithRange:NSMakeRange(1, 5)], (@[ @"File", @"Edit", @"View", @"Note", @"Format" ]));
 	XCTAssertFalse([titles containsObject:@"Account"]);
 	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
-	for (NSString* title in @[ @"Sign in to Micro.blog…", @"Refresh", @"Sign Out…" ]) {
+	for (NSString* title in @[ @"Sign in to Micro.blog…", @"Refresh", @"Sign Out" ]) {
 		XCTAssertNotNil([file itemWithTitle:title]);
 	}
 	XCTAssertTrue([file itemAtIndex:[file indexOfItemWithTitle:@"Save"] + 1].isSeparatorItem);
@@ -2718,21 +3008,25 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(notes.keyEquivalent, @"O");
 
 	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
-	NSMenuItem* notebooks = [NSApp.mainMenu itemWithTitle:@"Notebooks"];
-	NSMenu* original = notebooks.submenu;
-	notebooks.submenu = main.notebooksMenu;
+	NSMenuItem* view = [NSApp.mainMenu itemWithTitle:@"View"];
+	NSMenu* original = view.submenu;
+	view.submenu = main.viewMenu;
 	NSMutableArray* books = [NSMutableArray array];
 	for (NSInteger i = 1; i <= 10; i++) {
 		[books addObject:@{ @"id": @(i * 10), @"title": [NSString stringWithFormat:@"Book %ld", (long)i] }];
 	}
 	XCTAssertTrue([self.store mergeNotes:@[] notebooks:books]);
-	NSMenu* menu = notebooks.submenu;
+	NSMenu* menu = view.submenu;
 	XCTAssertEqualObjects([menu itemAtIndex:0].title, @"Book 1");
 	XCTAssertEqualObjects([menu itemAtIndex:0].keyEquivalent, @"1");
 	XCTAssertEqualObjects([menu itemAtIndex:8].keyEquivalent, @"9");
 	XCTAssertEqualObjects([menu itemAtIndex:9].keyEquivalent, @"");
 	XCTAssertFalse([[menu.itemArray valueForKey:@"keyEquivalent"] containsObject:@"0"]);
-	XCTAssertEqualObjects(menu.itemArray.lastObject.title, @"Manage Notebooks…");
+	XCTAssertNil([menu itemWithTitle:@"Manage Notebooks…"]);
+	XCTAssertTrue([menu itemAtIndex:10].isSeparatorItem);
+	XCTAssertEqualObjects(menu.itemArray.lastObject.title, @"Preview");
+	[menu update];
+	XCTAssertFalse(menu.itemArray.lastObject.enabled);
 	NSEvent* shortcut = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
 		timestamp:0 windowNumber:0 context:nil characters:@"2" charactersIgnoringModifiers:@"2" isARepeat:NO keyCode:19];
 	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
@@ -2745,7 +3039,7 @@ static NSString* TestKey(void)
 	XCTAssertEqual([menu itemAtIndex:0].state, NSControlStateValueOn);
 	[menu performActionForItemAtIndex:0];
 	XCTAssertEqualObjects(main.selectedNotebookID, @20);
-	notebooks.submenu = original;
+	view.submenu = original;
 	[main close];
 }
 
@@ -2778,7 +3072,7 @@ static NSString* TestKey(void)
 	search.searchField.stringValue = @"reading";
 	[search.searchField sendAction:search.searchField.action to:search.searchField.target];
 	XCTAssertEqual(main.tableView.numberOfRows, 0);
-	[main.notebooksMenu performActionForItemAtIndex:1];
+	[main.viewMenu performActionForItemAtIndex:1];
 	XCTAssertEqualObjects(search.searchField.stringValue, @"reading");
 	XCTAssertEqual(main.tableView.numberOfRows, 1);
 	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
@@ -2788,7 +3082,7 @@ static NSString* TestKey(void)
 	NSWindowController* window = [main valueForKey:@"windows"][main.editor.note.localID];
 	MBEditorController* other = (id)window.contentViewController;
 	XCTAssertEqualObjects([self highlightedStringsIn:other.textView], (@[@"Reading"]));
-	[main.notebooksMenu performActionForItemAtIndex:0];
+	[main.viewMenu performActionForItemAtIndex:0];
 	XCTAssertEqual(main.tableView.numberOfRows, 0);
 	XCTAssertNil(main.editor.note);
 	XCTAssertEqual([self highlightedStringsIn:other.textView].count, 0u);
@@ -2815,7 +3109,7 @@ static NSString* TestKey(void)
 	XCTAssertEqual(main.tableView.numberOfRows, 1);
 	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
 	XCTAssertEqual(main.editor.note, imported);
-	[main.notebooksMenu performActionForItemAtIndex:0];
+	[main.viewMenu performActionForItemAtIndex:0];
 	XCTAssertEqual(main.tableView.numberOfRows, 1);
 	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
 	XCTAssertEqual(main.editor.note, draft);

@@ -10,6 +10,8 @@
 @interface MBAppDelegate () <ASWebAuthenticationPresentationContextProviding, NSOpenSavePanelDelegate, NSMenuDelegate>
 @property (strong) MBNotesController* main;
 @property (strong) NSMenu* noteMenu;
+@property (strong) NSMenuItem* duplicateNoteItem;
+@property (strong) NSMenuItem* dictateNoteItem;
 @property (strong) NSMenuItem* signInItem;
 @property (strong) NSMenuItem* signOutItem;
 @property (strong) MBClient* client;
@@ -39,6 +41,7 @@
 		self.client = [[MBClient alloc] initWithCredentials:credentials];
 	}
 	[self openMainWindow];
+	[self.client checkDictationAccess:nil];
 	if (self.launchFiles.count) {
 		[self application:NSApp openURLs:self.launchFiles];
 		self.launchFiles = nil;
@@ -55,8 +58,9 @@
 		return;
 	}
 	self.main = [[MBNotesController alloc] initWithStore:store];
+	self.duplicateNoteItem.target = self.main;
 	[self.main configureNoteMenu:self.noteMenu];
-	[NSApp.mainMenu itemWithTitle:@"Notebooks"].submenu = self.main.notebooksMenu;
+	[NSApp.mainMenu itemWithTitle:@"View"].submenu = self.main.viewMenu;
 	[self.main showWindow:nil];
 	[self.main restoreSession];
 	if (self.client) {
@@ -73,6 +77,7 @@
 
 - (void) applicationDidBecomeActive:(NSNotification *)notification
 {
+	[self.client checkDictationAccess:nil];
 	[self.main.sync refreshAutomatically];
 }
 
@@ -158,6 +163,9 @@
 	NSMenu* file = [self addMenu:@"File"];
 	file.delegate = self;
 	[file addItemWithTitle:@"New Note" action:@selector(newNote:) keyEquivalent:@"n"].target = self;
+	self.dictateNoteItem = [file addItemWithTitle:@"Dictate Note…" action:@selector(dictateNote:) keyEquivalent:@""];
+	self.dictateNoteItem.target = self;
+	self.dictateNoteItem.hidden = YES;
 	[file addItemWithTitle:@"Open…" action:@selector(openFiles:) keyEquivalent:@"o"].target = self;
 	[file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
 	[file addItemWithTitle:@"Save" action:@selector(saveNotes:) keyEquivalent:@"s"].target = self;
@@ -172,11 +180,12 @@
 	NSMenuItem* deleteNote = [file addItemWithTitle:@"Delete Note" action:@selector(deleteNote:) keyEquivalent:@"\b"];
 	deleteNote.target = self;
 	deleteNote.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+	self.duplicateNoteItem = [file addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
 
 	[file addItem:NSMenuItem.separatorItem];
 	self.signInItem = [file addItemWithTitle:@"Sign in to Micro.blog…" action:@selector(signIn:) keyEquivalent:@""];
 	self.signInItem.target = self;
-	self.signOutItem = [file addItemWithTitle:@"Sign Out…" action:@selector(signOut:) keyEquivalent:@""];
+	self.signOutItem = [file addItemWithTitle:@"Sign Out" action:@selector(signOut:) keyEquivalent:@""];
 	self.signOutItem.target = self;
 
 	NSMenu* edit = [self addMenu:@"Edit"];
@@ -188,11 +197,11 @@
 	[edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
 	[edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
 	[edit addItem:NSMenuItem.separatorItem];
-	[edit addItemWithTitle:@"Search Notes" action:@selector(focusSearch:) keyEquivalent:@"f"].target = self;
+	[edit addItemWithTitle:@"Search" action:@selector(focusSearch:) keyEquivalent:@"f"].target = self;
 	[edit addItemWithTitle:@"Find Next" action:@selector(findNextMatch:) keyEquivalent:@"g"].target = self;
 	[edit addItemWithTitle:@"Find Previous" action:@selector(findPreviousMatch:) keyEquivalent:@"G"].target = self;
 
-	[self addMenu:@"Notebooks"];
+	[self addMenu:@"View"];
 	self.noteMenu = [self addMenu:@"Note"];
 
 	NSMenu* format = [self addMenu:@"Format"];
@@ -215,6 +224,7 @@
 	BOOL expired = [error.domain isEqual:@"Micro.blog"] && error.code == 401;
 	self.signInItem.hidden = hasAccount && !expired;
 	self.signOutItem.hidden = !hasAccount;
+	self.dictateNoteItem.hidden = !self.client.usingAI;
 }
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
@@ -223,7 +233,7 @@
 		MBEditorController* editor = self.activeEditor;
 		return editor.hasSearchMatches && !editor.view.window.attachedSheet;
 	}
-	if (item.action == @selector(openFiles:)) {
+	if (item.action == @selector(openFiles:) || item.action == @selector(dictateNote:)) {
 		return !self.main.window.attachedSheet;
 	}
 	if (item.action == @selector(exportNote:) || item.action == @selector(exportNotebook:)) {
@@ -260,6 +270,11 @@
 - (void) newNote:(id)sender
 {
 	[self.main newNote:sender];
+}
+
+- (void) dictateNote:(id)sender
+{
+	[self.main dictateNote:sender];
 }
 
 - (BOOL) panel:(id)sender shouldEnableURL:(NSURL *)url
@@ -424,6 +439,7 @@
 
 - (void) refresh:(id)sender
 {
+	[self.client checkDictationAccess:nil];
 	[self.main.sync refresh];
 }
 

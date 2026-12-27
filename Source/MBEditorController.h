@@ -14,6 +14,6 @@
 - (void) showFirstSearchMatch;
 - (void) findMatchBackwards:(BOOL)backwards;
 - (instancetype) initWithStore:(MBNotesStore *)store;
-+ (void) writeLinkForNote:(MBNote *)note toPasteboard:(NSPasteboard *)pasteboard;
++ (BOOL) writeLinkForNote:(MBNote *)note toPasteboard:(NSPasteboard *)pasteboard;
 
 @end

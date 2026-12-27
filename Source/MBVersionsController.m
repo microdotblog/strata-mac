@@ -216,6 +216,7 @@
 		return;
 	}
 	self.versionText = [self.sync textForVersion:self.items[row]];
+	self.versionCopyButton.title = @"Copy Version";
 	[self compareVersion:nil];
 }
 
@@ -305,9 +306,15 @@
 
 - (void) copyVersion:(id)sender
 {
-	NSPasteboard* pasteboard = NSPasteboard.generalPasteboard;
+	[self copyVersionToPasteboard:NSPasteboard.generalPasteboard];
+}
+
+- (void) copyVersionToPasteboard:(NSPasteboard *)pasteboard
+{
 	[pasteboard clearContents];
-	[pasteboard setString:self.versionText forType:NSPasteboardTypeString];
+	if ([pasteboard setString:self.versionText forType:NSPasteboardTypeString]) {
+		self.versionCopyButton.title = @"✓ Copied";
+	}
 }
 
 - (void) restoreVersion:(id)sender

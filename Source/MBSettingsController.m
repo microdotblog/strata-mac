@@ -35,11 +35,9 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 @property (strong) NSButton* findKeyButton;
 @property (strong) NSTableView* table;
 @property (strong) NSTextField* account;
-@property (strong) NSTextField* status;
 @property (strong) NSButton* addButton;
 @property (strong) NSButton* editButton;
 @property (strong) NSButton* deleteButton;
-@property (strong) NSButton* retryButton;
 @property (strong) NSStackView* signedOut;
 @property (strong) NSTextField* setupMessage;
 @property (strong) NSButton* setupButton;
@@ -216,9 +214,10 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	grid.yPlacement = NSGridCellPlacementCenter;
 	[grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
 	[grid columnAtIndex:1].width = 232;
-	NSButton* reset = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(resetEditorPreferences:)];
-	NSButton* folder = [NSButton buttonWithTitle:@"Show Notes Folder" target:self action:@selector(showNotesFolder:)];
-	for (NSView* view in @[title, grid, folder, reset]) {
+	NSImage* icon = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
+	NSButton* folder = [NSButton buttonWithTitle:@"Show Notes Folder" image:icon target:self action:@selector(showNotesFolder:)];
+	folder.imagePosition = NSImageLeft;
+	for (NSView* view in @[title, grid, folder]) {
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 		[self.generalPane addSubview:view];
 	}
@@ -228,9 +227,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 		[grid.centerXAnchor constraintEqualToAnchor:self.generalPane.centerXAnchor],
 		[grid.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:18],
 		[folder.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-		[folder.centerYAnchor constraintEqualToAnchor:reset.centerYAnchor],
-		[reset.trailingAnchor constraintEqualToAnchor:self.generalPane.trailingAnchor constant:-20],
-		[reset.bottomAnchor constraintEqualToAnchor:self.generalPane.bottomAnchor constant:-18]
+		[folder.bottomAnchor constraintEqualToAnchor:self.generalPane.bottomAnchor constant:-18]
 	]];
 }
 
@@ -254,13 +251,6 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	preferences.fontSize = self.fontSize.selectedTag;
 	preferences.lineSpacing = self.lineSpacing.selectedTag;
 	preferences.editorWidth = self.editorWidth.selectedTag;
-	[preferences save];
-}
-
-- (void) resetEditorPreferences:(id)sender
-{
-	MBEditorPreferences* preferences = [MBEditorPreferences new];
-	[self displayPreferences:preferences];
 	[preferences save];
 }
 
@@ -445,13 +435,6 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	self.addButton = [NSButton buttonWithTitle:@"New Notebook…" target:self action:@selector(addNotebook:)];
 	self.editButton = [NSButton buttonWithTitle:@"Edit…" target:self action:@selector(editNotebook:)];
 	self.deleteButton = [NSButton buttonWithTitle:@"Delete…" target:self action:@selector(deleteNotebook:)];
-	self.retryButton = [NSButton buttonWithTitle:@"Refresh" target:self action:@selector(retry:)];
-	self.status = [NSTextField labelWithString:@""];
-	self.status.font = [NSFont systemFontOfSize:12];
-	self.status.textColor = NSColor.secondaryLabelColor;
-	self.status.lineBreakMode = NSLineBreakByTruncatingTail;
-	[self.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-	NSStackView* footer = [NSStackView stackViewWithViews:@[self.status, self.retryButton]];
 
 	self.setupMessage = [NSTextField labelWithString:@""];
 	self.setupMessage.textColor = NSColor.secondaryLabelColor;
@@ -461,7 +444,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	self.signedOut.spacing = 12;
 
 	NSView* content = self.window.contentView;
-	for (NSView* view in @[title, self.account, scroll, self.signedOut, self.addButton, self.editButton, self.deleteButton, footer]) {
+	for (NSView* view in @[title, self.account, scroll, self.signedOut, self.addButton, self.editButton, self.deleteButton]) {
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 		[content addSubview:view];
 	}
@@ -471,20 +454,18 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 		[self.account.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-20],
 		[self.account.firstBaselineAnchor constraintEqualToAnchor:title.firstBaselineAnchor],
 		[scroll.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
-		[scroll.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-		[scroll.trailingAnchor constraintEqualToAnchor:self.account.trailingAnchor],
-		[scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-94],
+		// Inset tables draw their rounded selection 10 points inside the scroll view.
+		[scroll.leadingAnchor constraintEqualToAnchor:title.leadingAnchor constant:-10],
+		[scroll.trailingAnchor constraintEqualToAnchor:self.account.trailingAnchor constant:10],
+		[self.addButton.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18],
 		[self.signedOut.centerXAnchor constraintEqualToAnchor:scroll.centerXAnchor],
 		[self.signedOut.centerYAnchor constraintEqualToAnchor:scroll.centerYAnchor],
 		[self.addButton.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:12],
-		[self.addButton.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
-		[self.deleteButton.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
+		[self.addButton.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.deleteButton.trailingAnchor constraintEqualToAnchor:self.account.trailingAnchor],
 		[self.editButton.trailingAnchor constraintEqualToAnchor:self.deleteButton.leadingAnchor constant:-8],
 		[self.editButton.centerYAnchor constraintEqualToAnchor:self.addButton.centerYAnchor],
-		[self.deleteButton.centerYAnchor constraintEqualToAnchor:self.addButton.centerYAnchor],
-		[footer.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
-		[footer.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
-		[footer.centerYAnchor constraintEqualToAnchor:content.bottomAnchor constant:-30]
+		[self.deleteButton.centerYAnchor constraintEqualToAnchor:self.addButton.centerYAnchor]
 	]];
 }
 
@@ -533,25 +514,6 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 		self.setupButton.title = pending ? @"Set Up Secret Key…" : @"Sign in to Micro.blog…";
 		self.setupButton.action = pending ? @selector(showSecretKey:) : @selector(signIn:);
 	}
-	self.retryButton.hidden = !sync.error && !sync.warning;
-	NSString* status = @"";
-	if (store.saveError) {
-		status = [@"Unable to save · " stringByAppendingString:store.saveError.localizedDescription];
-	}
-	else if (sync.error) {
-		status = sync.error.localizedDescription;
-	}
-	else if (sync.busy) {
-		status = @"Syncing…";
-	}
-	else if (sync.warning) {
-		status = sync.warning;
-	}
-	else if (sync && !sync.canCreateNotebook) {
-		status = @"Your current plan doesn’t include new notebooks.";
-	}
-	self.status.stringValue = status;
-	self.status.toolTip = status;
 	self.addButton.enabled = sync.ready && !sync.busy && sync.canCreateNotebook;
 	NSCountedSet* counts = [NSCountedSet set];
 	for (MBNote* note in store.notes) {
@@ -612,11 +574,6 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 {
 	[self close];
 	[self.app signIn:sender];
-}
-
-- (void) retry:(id)sender
-{
-	[self.main.sync refresh];
 }
 
 - (void) showError:(NSError *)error

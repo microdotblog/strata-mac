@@ -4,6 +4,7 @@
 @interface MBNotesSync : NSObject
 
 @property (readonly) MBNotesStore* store;
+@property (readonly) MBClient* client;
 @property (readonly) NSString* secretKeyPreview;
 @property (readonly) BOOL busy;
 @property (readonly) BOOL ready;

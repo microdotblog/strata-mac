@@ -114,6 +114,7 @@ static NSString* Base64URL(NSData* data)
 			return;
 		}
 		NSMutableDictionary* credentials = [@{ @"username": username, @"token": verified } mutableCopy];
+		credentials[@"is_using_ai"] = @([account[@"is_using_ai"] isEqual:@YES]);
 		if ([account[@"plan"] isKindOfClass:NSString.class]) {
 			credentials[@"plan"] = account[@"plan"];
 		}

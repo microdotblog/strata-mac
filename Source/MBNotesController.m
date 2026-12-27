@@ -1,4 +1,5 @@
 #import "MBAppDelegate.h"
+#import "MBAudioNoteController.h"
 #import "MBNotesController.h"
 #import "MBNoteCell.h"
 #import "MBSettingsController.h"
@@ -27,6 +28,7 @@
 
 @interface MBNotesController () <NSMenuItemValidation>
 @property (strong) MBVersionsController* versions;
+@property (strong) NSMutableSet<MBAudioNoteController*>* audioNotes;
 @property (strong) NSSearchToolbarItem* searchItem;
 @property (strong) NSPopUpButton* notebookButton;
 @property (weak) NSMenu* noteMenu;
@@ -51,8 +53,9 @@
 	self = [super initWithWindow:window];
 	if (self) {
 		_store = store;
-		_notebooksMenu = [[NSMenu alloc] initWithTitle:@"Notebooks"];
+		_viewMenu = [[NSMenu alloc] initWithTitle:@"View"];
 		_windows = [NSMutableDictionary dictionary];
+		_audioNotes = [NSMutableSet set];
 		window.title = @"Strata";
 		window.titleVisibility = NSWindowTitleHidden;
 		window.titlebarAppearsTransparent = YES;
@@ -205,7 +208,11 @@
 
 - (NSArray *) toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar
 {
-	NSMutableArray* items = [@[ @"Notebooks", NSToolbarSidebarTrackingSeparatorItemIdentifier, @"NewNote", NSToolbarFlexibleSpaceItemIdentifier ] mutableCopy];
+	NSMutableArray* items = [@[ @"Notebooks", NSToolbarSidebarTrackingSeparatorItemIdentifier, @"NewNote" ] mutableCopy];
+	if (self.sync.client.usingAI) {
+		[items addObject:@"DictateNote"];
+	}
+	[items addObject:NSToolbarFlexibleSpaceItemIdentifier];
 	if (!self.store.username.length) {
 		[items addObject:@"Account"];
 	}
@@ -224,7 +231,7 @@
 		NSSearchToolbarItem* search = [[NSSearchToolbarItem alloc] initWithItemIdentifier:identifier];
 		search.label = @"Search Notes";
 		search.preferredWidthForSearchField = 200;
-		search.searchField.placeholderString = search.label;
+		search.searchField.placeholderString = @"Search";
 		search.searchField.sendsSearchStringImmediately = YES;
 		search.searchField.target = self;
 		search.searchField.action = @selector(search:);
@@ -282,6 +289,14 @@
 		item.target = self;
 		item.action = @selector(newNote:);
 	}
+	else if ([identifier isEqual:@"DictateNote"]) {
+		item.label = @"Dictate Note";
+		item.toolTip = item.label;
+		item.image = [NSImage imageWithSystemSymbolName:@"microphone" accessibilityDescription:item.label]
+			?: [NSImage imageWithSystemSymbolName:@"mic" accessibilityDescription:item.label];
+		item.target = self;
+		item.action = @selector(dictateNote:);
+	}
 	else {
 		return nil;
 	}
@@ -290,9 +305,15 @@
 
 - (void) setSync:(MBNotesSync *)sync
 {
+	[self cancelAudioNotes];
 	[self.versions dismiss:nil];
+	_sync.client.dictationAccessChanged = nil;
 	_sync = sync;
 	__weak typeof(self) weak_self = self;
+	sync.client.dictationAccessChanged = ^{
+		[weak_self updateDictationButton];
+	};
+	[self updateDictationButton];
 	sync.stateChanged = ^{
 		[weak_self updateStatus];
 	};
@@ -306,10 +327,32 @@
 	[self updateStatus];
 }
 
+- (void) updateDictationButton
+{
+	NSToolbar* toolbar = self.window.toolbar;
+	NSArray* identifiers = [toolbar.items valueForKey:@"itemIdentifier"];
+	NSUInteger index = [identifiers indexOfObject:@"DictateNote"];
+	if (!self.sync.client.usingAI) {
+		if (index != NSNotFound) {
+			[toolbar removeItemAtIndex:index];
+		}
+	}
+	else if (index == NSNotFound) {
+		NSUInteger newNote = [identifiers indexOfObject:@"NewNote"];
+		if (newNote != NSNotFound) {
+			[toolbar insertItemWithItemIdentifier:@"DictateNote" atIndex:newNote + 1];
+		}
+	}
+}
+
 - (void) updateStatus
 {
-	if (self.sync.busy || self.sync.savingDraft) {
-		self.spinner.toolTip = self.sync.savingDraft ? @"Saving draft…" : @"Syncing…";
+	BOOL transcribing = NO;
+	for (MBAudioNoteController* audio in self.audioNotes) {
+		transcribing |= audio.isProcessing;
+	}
+	if (self.sync.busy || self.sync.savingDraft || transcribing) {
+		self.spinner.toolTip = transcribing ? @"Transcribing audio…" : (self.sync.savingDraft ? @"Saving draft…" : @"Syncing…");
 		[self.spinner setAccessibilityLabel:self.spinner.toolTip];
 		[self.spinner startAnimation:nil];
 	}
@@ -342,19 +385,19 @@
 	[self.notebookButton.menu addItem:NSMenuItem.separatorItem];
 	[self.notebookButton.menu addItemWithTitle:@"Manage Notebooks…" action:NULL keyEquivalent:@""];
 
-	// Keep shortcuts registered even before the Notebooks menu is opened.
-	[self.notebooksMenu removeAllItems];
+	// Keep shortcuts registered even before the View menu is opened.
+	[self.viewMenu removeAllItems];
 	for (NSInteger i = 0; i < books.count; i++) {
 		NSMenuItem* source = [self.notebookButton itemAtIndex:i];
 		NSString* key = i < 9 ? @(i + 1).stringValue : @"";
-		NSMenuItem* item = [self.notebooksMenu addItemWithTitle:source.title action:@selector(chooseNotebook:) keyEquivalent:key];
+		NSMenuItem* item = [self.viewMenu addItemWithTitle:source.title action:@selector(chooseNotebook:) keyEquivalent:key];
 		item.target = self;
 		item.representedObject = source.representedObject;
 		item.rs_shouldShowImage = YES;
 		item.image = source.image;
 	}
-	[self.notebooksMenu addItem:NSMenuItem.separatorItem];
-	[self.notebooksMenu addItemWithTitle:@"Manage Notebooks…" action:@selector(manageNotebooks:) keyEquivalent:@""].target = self;
+	[self.viewMenu addItem:NSMenuItem.separatorItem];
+	[self.viewMenu addItemWithTitle:@"Preview" action:@selector(togglePreview:) keyEquivalent:@"P"].target = self;
 	[self updateMoveMenu:self.tableView.menu];
 	[self updateMoveMenu:self.noteMenu];
 	[self restoreNotebookSelection];
@@ -371,9 +414,11 @@
 	self.selectedNotebookID = self.notebookButton.selectedItem.representedObject;
 	self.editor.selectedNotebookID = self.selectedNotebookID;
 	self.notebookButton.toolTip = self.notebookButton.titleOfSelectedItem;
-	NSMenuItem* selected = [self.notebooksMenu itemAtIndex:index];
-	for (NSMenuItem* item in self.notebooksMenu.itemArray) {
-		item.state = item == selected ? NSControlStateValueOn : NSControlStateValueOff;
+	NSMenuItem* selected = [self.viewMenu itemAtIndex:index];
+	for (NSMenuItem* item in self.viewMenu.itemArray) {
+		if (item.action == @selector(chooseNotebook:)) {
+			item.state = item == selected ? NSControlStateValueOn : NSControlStateValueOff;
+		}
 	}
 }
 
@@ -533,7 +578,7 @@
 		return;
 	}
 	[destinations removeAllItems];
-	for (NSMenuItem* source in self.notebooksMenu.itemArray) {
+	for (NSMenuItem* source in self.viewMenu.itemArray) {
 		if (source.action != @selector(chooseNotebook:)) {
 			continue;
 		}
@@ -558,8 +603,10 @@
 	move.image = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
 	move.submenu = [[NSMenu alloc] initWithTitle:move.title];
 	[self updateMoveMenu:menu];
-	[menu addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
-	[menu addItemWithTitle:@"Preview" action:@selector(togglePreview:) keyEquivalent:@"P"];
+	if (menu == self.tableView.menu) {
+		[menu addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
+		[menu addItemWithTitle:@"Preview" action:@selector(togglePreview:) keyEquivalent:@"P"];
+	}
 	[menu addItem:NSMenuItem.separatorItem];
 	[menu addItemWithTitle:@"New Post…" action:@selector(startNewPost:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"square.and.pencil" accessibilityDescription:nil];
 	[menu addItemWithTitle:@"Save as Draft Post" action:@selector(saveDraftPost:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"doc.badge.plus" accessibilityDescription:nil];
@@ -589,7 +636,7 @@
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
 {
-	if (item.menu == self.notebooksMenu || item.menu == self.notebookButton.menu) {
+	if (item.action == @selector(chooseNotebook:) || item.menu == self.notebookButton.menu) {
 		return !self.window.attachedSheet;
 	}
 	NSWindow* window = self.activeNoteWindow;
@@ -866,6 +913,81 @@
 	[self.searchItem beginSearchInteraction];
 }
 
+- (void) dictateNote:(id)sender
+{
+	if (!self.sync.client.usingAI) {
+		return;
+	}
+	[self showWindow:nil];
+	if (self.window.attachedSheet) {
+		return;
+	}
+	NSNumber* notebookID = self.selectedNotebookID;
+	MBClient* client = self.sync.client;
+	if (!client.secretKey.length || notebookID.longLongValue <= 0) {
+		NSAlert* alert = [[NSAlert alloc] init];
+		alert.messageText = @"Notes Not Ready";
+		alert.informativeText = client ? @"Wait for this notebook to sync with Micro.blog before recording." :
+			@"Sign in to Micro.blog and set up your Notes secret key before recording.";
+		[alert beginSheetModalForWindow:self.window completionHandler:nil];
+		return;
+	}
+
+	__weak typeof(self) weakSelf = self;
+	__block __weak MBAudioNoteController* weakAudio;
+	MBAudioNoteController* audio = [[MBAudioNoteController alloc] initWithClient:client completion:^(NSString* text, NSError* error) {
+		MBNotesController* controller = weakSelf;
+		[controller.audioNotes removeObject:weakAudio];
+		[controller updateStatus];
+		if (controller.sync.client == client && (text || error)) {
+			[controller finishDictation:text notebookID:notebookID error:error];
+		}
+	}];
+	weakAudio = audio;
+	audio.processingStartedHandler = ^{
+		[weakSelf updateStatus];
+	};
+	[self.audioNotes addObject:audio];
+	[audio beginSheetForWindow:self.window];
+}
+
+- (void) finishDictation:(NSString *)text notebookID:(NSNumber *)notebookID error:(NSError *)error
+{
+	if (text.length) {
+		if ([[self.store.notebooks valueForKey:@"id"] containsObject:notebookID]) {
+			// Keep the active editor and search intact while the transcript arrives.
+			[self.store newNoteInNotebook:notebookID text:text];
+			if ([self.store flush]) {
+				return;
+			}
+			error = self.store.saveError;
+		}
+		else {
+			error = [MBClient errorWithMessage:@"The notebook you recorded in is no longer available."];
+		}
+	}
+	NSAlert* alert = [[NSAlert alloc] init];
+	alert.messageText = @"Error Creating Audio Note";
+	alert.informativeText = error.localizedDescription;
+	[alert addButtonWithTitle:@"OK"];
+	if (text.length) {
+		[alert addButtonWithTitle:@"Copy Transcript"];
+	}
+	[alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+		if (result == NSAlertSecondButtonReturn) {
+			[NSPasteboard.generalPasteboard clearContents];
+			[NSPasteboard.generalPasteboard setString:text forType:NSPasteboardTypeString];
+		}
+	}];
+}
+
+- (void) cancelAudioNotes
+{
+	for (MBAudioNoteController* audio in self.audioNotes.allObjects) {
+		[audio cancel:nil];
+	}
+}
+
 - (void) openCreatedNote:(MBNote *)note
 {
 	self.searchItem.searchField.stringValue = @"";
@@ -961,6 +1083,7 @@
 
 - (void) closeEditors
 {
+	[self cancelAudioNotes];
 	[self.versions dismiss:nil];
 	[self.settings close];
 	self.settings = nil;

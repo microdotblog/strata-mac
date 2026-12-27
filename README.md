@@ -14,11 +14,11 @@ When you reopen Strata, the main window returns to your last notebook, note, tex
 
 Right-click a note or use the **Note** menu to choose **Pin to Top** or **Unpin Note**. Pins stay on this Mac and appear first in notebooks and search results.
 
-Choose **Note → Duplicate Note** (⌘D) or right-click a note and choose **Duplicate Note**. The copy opens in the same notebook with the same Markdown. It starts private and unpinned, with its own version history and no link to the original draft post.
+Choose **File → Duplicate Note** (⌘D) or right-click a note and choose **Duplicate Note**. The copy opens in the same notebook with the same Markdown. It starts private and unpinned, with its own version history and no link to the original draft post.
 
-Choose **Note → Preview** (⇧⌘P) to see the rendered note. Press ⇧⌘P again or click the circled × next to **Preview** to return to the source. You can edit a note in one window and keep its preview open in another. Strata renders Markdown locally and shows remote images as linked descriptions.
+Choose **View → Preview** (⇧⌘P) to see the rendered note. Press ⇧⌘P again or click the circled × next to **Preview** to return to the source. You can edit a note in one window and keep its preview open in another. Strata renders Markdown locally and shows remote images as linked descriptions.
 
-In **Strata → Settings… → General**, choose the editor font, size, line spacing, and width. Changes apply immediately to open editors and previews. Narrow, Medium, and Wide center the text at a maximum width of 540, 680, and 840 points respectively. **Restore Defaults** returns to the 15-point system font, default spacing, and full width.
+In **Strata → Settings… → General**, choose the editor font, size, line spacing, and width. Changes apply immediately to open editors and previews. Narrow, Medium, and Wide center the text at a maximum width of 540, 680, and 840 points respectively. The default settings are the 15-point system font, default spacing, and full width.
 
 Strata saves each edit to SQLite and writes the Markdown copy after a short pause. ⌘S flushes pending changes. **Settings → General → Show Notes Folder** reveals the Markdown folder in Finder. The app stores **plaintext local copies** inside its sandbox under `Library/Application Support/Strata`.
 
@@ -27,6 +27,12 @@ Strata saves each edit to SQLite and writes the Markdown copy after a short paus
 - `Notes/Conflicts/` holds backups when both the Markdown file and the database have unsaved changes to the same note.
 
 Strata imports new UTF-8 `.md` files placed directly in Notes. External edits to an already-synced note stay local until you edit the note in Strata. Use **File → Delete Note** (⌘⌫) to delete a note.
+
+## Dictating notes
+
+With a synced notebook selected, click the microphone next to **New Note** or choose **File → Dictate Note…**. Both controls appear only when AI features are enabled on your Micro.blog account. Recording starts once you grant microphone access. Use the input menu to switch microphones.
+
+**Save Note** sends the recording to Micro.blog for transcription. The audio and transcript are available to the transcription service before note encryption. **Cancel** before saving discards the local recording. After upload, a spinner beside the notebook picker shows that transcription is in progress. Keep Strata and its main window open until it finishes. The transcript becomes a private note in the original notebook and syncs with the usual Notes encryption. Your current search and selection stay in place.
 
 ## Importing and exporting Markdown
 
@@ -50,7 +56,7 @@ Strata checks all notebooks before uploading pending notes. Nonempty local notes
 
 Strata syncs at launch, whenever you return to the app, and every two minutes. It saves edits locally as you type and uploads them after you stop typing for three seconds. Switching to another app or quitting starts the upload immediately. When you quit, Strata waits up to five seconds for uploads to finish and keeps any unsynced edits on this Mac for the next launch.
 
-Use **File → Refresh** (⇧⌘R) to sync immediately or retry after a connection failure. A spinner appears beside the notebook picker during sync and draft saves. Open **Settings → Notebooks** to see sync warnings and errors.
+Use **File → Refresh** (⇧⌘R) to sync immediately or retry after a connection failure. A spinner appears beside the notebook picker during sync and draft saves. Open **Settings → Secret Key** to see sync warnings and errors.
 
 If the key unlocks some encrypted notes, Strata syncs the readable ones and reports how many it skipped. Any local copies and pending edits for skipped notes stay on this Mac. If there are unreadable notes and the key unlocks none, Strata pauses before merging or uploading anything.
 
@@ -68,13 +74,13 @@ Choose **New Post…** or drag a note from the sidebar onto the Micro.blog for M
 
 ## Notebooks
 
-Use the **Notebooks** menu or the pop-up above the sidebar to switch notebooks. Press ⌘1 through ⌘9 for the first nine notebooks in menu order. Search (⌘F) only shows matches in the current notebook. Switching notebooks keeps the search text and updates the results. New notes and individual file imports go into the current notebook.
+Use the **View** menu or the pop-up above the sidebar to switch notebooks. Press ⌘1 through ⌘9 for the first nine notebooks in menu order. Search (⌘F) only shows matches in the current notebook. Switching notebooks keeps the search text and updates the results. New notes and individual file imports go into the current notebook.
 
 Opening a search result scrolls to the first highlighted match. Use **Edit → Find Next** (⌘G) and **Find Previous** (⇧⌘G) to move between matches in the current note. Both commands wrap around and work in Markdown preview and separate note windows.
 
 Choose **Note → Move to Notebook** or right-click a note to move it. The current notebook stays open. The note keeps its pin and sharing status. To move a synced note into an imported folder, wait for the new notebook to sync first.
 
-Choose **Notebooks → Manage Notebooks…** or open **Strata → Settings…** (⌘,) and select **Notebooks**. Once signed in and synced, you can create a notebook, rename it, or choose one of Micro.blog’s five light and dark color pairs. Double-click a notebook to edit it. Changes require a connection to Micro.blog.
+Choose **Manage Notebooks…** from the notebook pop-up above the sidebar or open **Strata → Settings…** (⌘,) and select **Notebooks**. Once signed in and synced, you can create a notebook, rename it, or choose one of Micro.blog’s five light and dark color pairs. Double-click a notebook to edit it. Changes require a connection to Micro.blog.
 
 Deleting a notebook also deletes its synced notes, including shared notes. Strata asks for confirmation and keeps at least one notebook. If a notebook disappears during sync, Strata preserves unsynced edits as private notes.
 

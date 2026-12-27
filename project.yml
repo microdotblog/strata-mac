@@ -26,6 +26,8 @@ targets:
     dependencies:
       - sdk: libsqlite3.tbd
       - sdk: Cocoa.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
       - sdk: AuthenticationServices.framework
       - sdk: CloudKit.framework
       - sdk: Security.framework
@@ -47,6 +49,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSPrincipalClass: NSApplication
+        NSMicrophoneUsageDescription: Strata records audio and sends it to Micro.blog for transcription when you save a dictated note.
         NSHighResolutionCapable: true
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)

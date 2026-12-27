@@ -2,6 +2,18 @@
 #import "MBEditorPreferences.h"
 #import "MBMarkdownPreview.h"
 
+@interface MBSharedLinkField : NSTextField
+@end
+
+@implementation MBSharedLinkField
+
+- (void) resetCursorRects
+{
+	[self addCursorRect:self.visibleRect cursor:NSCursor.arrowCursor];
+}
+
+@end
+
 @interface MBEditorController ()
 @property (strong) MBNotesStore* store;
 @property (strong) NSUndoManager* textUndoManager;
@@ -72,8 +84,8 @@
 	self.infoLabel = [NSTextField labelWithString:@""];
 	self.infoLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
 	self.infoLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-	self.closePreviewButton = [NSButton buttonWithTitle:@"Preview" image:[NSImage imageWithSystemSymbolName:@"xmark.circle" accessibilityDescription:nil] target:self action:@selector(exitPreview:)];
-	self.closePreviewButton.imagePosition = NSImageRight;
+	self.closePreviewButton = [NSButton buttonWithTitle:@"Preview" image:[NSImage imageWithSystemSymbolName:@"x.circle.fill" accessibilityDescription:nil] target:self action:@selector(exitPreview:)];
+	self.closePreviewButton.imagePosition = NSImageLeft;
 	self.closePreviewButton.bordered = NO;
 	self.closePreviewButton.font = self.infoLabel.font;
 	self.closePreviewButton.toolTip = @"Close Preview (⇧⌘P)";
@@ -92,7 +104,7 @@
 	self.sharedLabel.translatesAutoresizingMaskIntoConstraints = NO;
 	[self.view addSubview:self.sharedLabel];
 
-	self.sharedLink = [NSTextField labelWithString:@""];
+	self.sharedLink = [MBSharedLinkField labelWithString:@""];
 	self.sharedLink.hidden = YES;
 	self.sharedLink.selectable = YES;
 	self.sharedLink.font = [NSFont systemFontOfSize:12];
@@ -104,11 +116,8 @@
 	self.linkHeight = [self.sharedLink.heightAnchor constraintEqualToConstant:0];
 	[self.view addSubview:self.sharedLink];
 
-	NSImage* copyImage = [NSImage imageWithSystemSymbolName:@"doc.on.doc" accessibilityDescription:@"Copy Link"];
-	self.linkCopyButton = [NSButton buttonWithImage:copyImage target:self action:@selector(copySharedLink:)];
-	self.linkCopyButton.controlSize = NSControlSizeSmall;
-	self.linkCopyButton.bordered = NO;
-	self.linkCopyButton.contentTintColor = NSColor.secondaryLabelColor;
+	self.linkCopyButton = [NSButton buttonWithTitle:@"Copy" target:self action:@selector(copySharedLink:)];
+	self.linkCopyButton.controlSize = NSControlSizeMini;
 	self.linkCopyButton.toolTip = @"Copy Link";
 	self.linkCopyButton.translatesAutoresizingMaskIntoConstraints = NO;
 	[self.view addSubview:self.linkCopyButton];
@@ -130,11 +139,9 @@
 		[self.sharedLabel.leadingAnchor constraintEqualToAnchor:infoRow.leadingAnchor],
 		[self.sharedLabel.firstBaselineAnchor constraintEqualToAnchor:self.sharedLink.firstBaselineAnchor],
 		[self.sharedLink.leadingAnchor constraintEqualToAnchor:self.sharedLabel.trailingAnchor constant:5],
-		[self.linkCopyButton.leadingAnchor constraintEqualToAnchor:self.sharedLink.trailingAnchor constant:3],
+		[self.linkCopyButton.leadingAnchor constraintEqualToAnchor:self.sharedLink.trailingAnchor constant:8],
 		[self.linkCopyButton.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-20],
 		[self.linkCopyButton.centerYAnchor constraintEqualToAnchor:self.sharedLabel.centerYAnchor],
-		[self.linkCopyButton.widthAnchor constraintEqualToConstant:22],
-		[self.linkCopyButton.heightAnchor constraintEqualToConstant:22],
 		[self.sharedLink.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor], self.linkHeight,
 		[scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
@@ -400,11 +407,13 @@
 	self.sharedLabel.hidden = !shared;
 	self.linkCopyButton.hidden = !link;
 	self.linkHeight.constant = shared ? 36 : 0;
-	if (![self.sharedLink.stringValue isEqual:link.absoluteString ?: @""]) {
+	if (switched || ![self.sharedLink.stringValue isEqual:link.absoluteString ?: @""]) {
+		self.linkCopyButton.title = @"Copy";
 		NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
 		style.lineBreakMode = NSLineBreakByTruncatingMiddle;
 		self.sharedLink.attributedStringValue = link ? [[NSAttributedString alloc] initWithString:link.absoluteString
-			attributes:@{ NSLinkAttributeName: link, NSFontAttributeName: self.sharedLink.font, NSParagraphStyleAttributeName: style }] : [[NSAttributedString alloc] initWithString:@""];
+			attributes:@{ NSLinkAttributeName: link, NSCursorAttributeName: NSCursor.arrowCursor,
+				NSFontAttributeName: self.sharedLink.font, NSParagraphStyleAttributeName: style }] : [[NSAttributedString alloc] initWithString:@""];
 		self.sharedLink.toolTip = link.absoluteString;
 		self.sharedLink.hidden = !link;
 	}
@@ -424,16 +433,24 @@
 
 - (void) copySharedLink:(id)sender
 {
-	[MBEditorController writeLinkForNote:self.note toPasteboard:NSPasteboard.generalPasteboard];
+	[self copySharedLinkToPasteboard:NSPasteboard.generalPasteboard];
 }
 
-+ (void) writeLinkForNote:(MBNote *)note toPasteboard:(NSPasteboard *)pasteboard
+- (void) copySharedLinkToPasteboard:(NSPasteboard *)pasteboard
+{
+	if ([self.class writeLinkForNote:self.note toPasteboard:pasteboard]) {
+		self.linkCopyButton.title = @"✓ Copied";
+	}
+}
+
++ (BOOL) writeLinkForNote:(MBNote *)note toPasteboard:(NSPasteboard *)pasteboard
 {
 	NSURL* url = note.sharedLink;
-	if (url) {
-		[pasteboard clearContents];
-		[pasteboard setString:url.absoluteString forType:NSPasteboardTypeString];
+	if (!url) {
+		return NO;
 	}
+	[pasteboard clearContents];
+	return [pasteboard setString:url.absoluteString forType:NSPasteboardTypeString];
 }
 
 - (NSUndoManager *) undoManagerForTextView:(NSTextView *)textView

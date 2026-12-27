@@ -32,12 +32,25 @@
 		BOOL cell = block.intentKind == NSPresentationIntentKindTableCell;
 		BOOL bold = header || (cell && block.parentIntent.intentKind == NSPresentationIntentKindTableHeaderRow);
 		NSFont* body = base;
+		NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
 		if (header) {
-			CGFloat scale = block.headerLevel == 1 ? 1.65 : (block.headerLevel == 2 ? 1.38 : 1.15);
+			CGFloat scale = 1.08;
+			switch (block.headerLevel) {
+				case 1:
+					scale = 1.5;
+					style.paragraphSpacing = 10;
+					break;
+				case 2:
+					scale = 1.25;
+					style.paragraphSpacing = 8;
+					break;
+				case 3:
+					style.paragraphSpacing = 6;
+					break;
+			}
 			body = [fonts convertFont:base toSize:round(base.pointSize * scale)];
 		}
 		NSColor* color = quote ? NSColor.secondaryLabelColor : NSColor.textColor;
-		NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
 		style.lineSpacing = preferences.lineSpacing;
 		style.paragraphSpacingBefore = !output.length ? 0 : (header ? 16 : (listItem || cell ? 4 : 10));
 		CGFloat indent = (quote ? 18 : 0) + (listItem ? 24 * MIN(5, listItem.indentationLevel) : 0);

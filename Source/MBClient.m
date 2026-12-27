@@ -15,6 +15,7 @@
 @implementation MBClient
 {
 	NSString* _token;
+	NSMutableArray* _dictationChecks;
 }
 
 - (instancetype) initWithCredentials:(NSDictionary *)credentials
@@ -25,6 +26,7 @@
 		_username = [credentials[@"username"] copy];
 		_plan = [credentials[@"plan"] copy];
 		_secretKey = [credentials[@"key"] copy];
+		_usingAI = [credentials[@"is_using_ai"] isEqual:@YES];
 	}
 	return self;
 }
@@ -48,7 +50,7 @@
 	return session;
 }
 
-- (void) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion
+- (NSMutableURLRequest *) requestWithMethod:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters
 {
 	NSURL* url = [NSURL URLWithString:[@"https://micro.blog" stringByAppendingString:path]];
 	NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
@@ -60,7 +62,17 @@
 	if (_token && authenticated) {
 		[request setValue:[@"Bearer " stringByAppendingString:_token] forHTTPHeaderField:@"Authorization"];
 	}
-	if (parameters.count) {
+	if ([path isEqual:@"/notes/audio"] && [method isEqual:@"POST"]) {
+		NSString* boundary = NSUUID.UUID.UUIDString;
+		NSString* header = [NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio-note.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n", boundary];
+		NSMutableData* body = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+		[body appendData:parameters[@"file"]];
+		[body appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
+		[request setValue:[@"multipart/form-data; boundary=" stringByAppendingString:boundary] forHTTPHeaderField:@"Content-Type"];
+		request.HTTPBody = body;
+		request.timeoutInterval = 120;
+	}
+	else if (parameters.count) {
 		NSMutableArray* pairs = [NSMutableArray array];
 		for (NSString* key in parameters) {
 			NSArray* values = [parameters[key] isKindOfClass:NSArray.class] ? parameters[key] : @[parameters[key]];
@@ -73,7 +85,15 @@
 		request.HTTPBody = [[pairs componentsJoinedByString:@"&"] dataUsingEncoding:NSUTF8StringEncoding];
 	}
 
-	[[[MBClient session] dataTaskWithRequest:request completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+	return request;
+}
+
+- (NSURLSessionDataTask *) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion
+{
+	NSURLRequest* request = [self requestWithMethod:method path:path parameters:parameters];
+	BOOL authenticated = [request valueForHTTPHeaderField:@"Authorization"] != nil;
+	BOOL micropub = [request.URL.path isEqual:@"/micropub"];
+	NSURLSessionDataTask* task = [[MBClient session] dataTaskWithRequest:request completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
 		NSInteger code = [(NSHTTPURLResponse *)response statusCode];
 		id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
 		NSDictionary* result = [json isKindOfClass:NSDictionary.class] ? json : nil;
@@ -91,7 +111,69 @@
 		dispatch_async(dispatch_get_main_queue(), ^{
 			completion(error ? nil : result, error);
 		});
-	}] resume];
+	}];
+	[task resume];
+	return task;
+}
+
+- (void) checkDictationAccess:(void (^)(NSError* error))completion
+{
+	// Activation, Refresh and the recording sheet can all request the same verification.
+	if (_dictationChecks) {
+		if (completion) {
+			[_dictationChecks addObject:[completion copy]];
+		}
+		return;
+	}
+	_dictationChecks = [NSMutableArray array];
+	if (completion) {
+		[_dictationChecks addObject:[completion copy]];
+	}
+	[self verifyDictationAccess:^(NSError* error) {
+		NSArray* checks = self->_dictationChecks;
+		self->_dictationChecks = nil;
+		for (void (^check)(NSError*) in checks) {
+			check(error);
+		}
+	}];
+}
+
+- (void) verifyDictationAccess:(void (^)(NSError* error))completion
+{
+	// Check the current account preference before asking for microphone access.
+	NSString* token = _token;
+	if (!token.length) {
+		completion([MBClient errorWithMessage:@"Sign in to Micro.blog to dictate notes."]);
+		return;
+	}
+	[self request:@"POST" path:@"/account/verify" parameters:@{ @"token": token } completion:^(NSDictionary* account, NSError* error) {
+		NSString* verified = account[@"token"];
+		if (error || ![self.username isEqual:account[@"username"]] || ![verified isKindOfClass:NSString.class] || !verified.length) {
+			completion(error ?: [MBClient errorWithMessage:@"Sign in to Micro.blog again to dictate notes."]);
+			return;
+		}
+		if (![token isEqual:verified]) {
+			// Verification may renew an expiring token. Never overwrite another sign-in.
+			NSDictionary* saved = [self.class savedCredentials];
+			if (![saved[@"token"] isEqual:token] || ![saved[@"username"] isEqual:self.username] || ![saved[@"key"] isEqual:self.secretKey]) {
+				completion([MBClient errorWithMessage:@"Your account changed. Please try again."]);
+				return;
+			}
+			self->_token = [verified copy];
+			if (![self saveCredentials]) {
+				completion([MBClient errorWithMessage:@"Couldn’t update the sign-in saved in the Keychain."]);
+				return;
+			}
+		}
+		BOOL enabled = [account[@"is_using_ai"] isEqual:@YES];
+		if (self->_usingAI != enabled) {
+			self->_usingAI = enabled;
+			if (self.dictationAccessChanged) {
+				self.dictationAccessChanged();
+			}
+		}
+		completion(enabled ? nil : [MBClient errorWithMessage:@"Enable AI features in your Micro.blog account to transcribe audio."]);
+	}];
 }
 
 - (void) fetchCloudKeysWithCompletion:(void (^)(NSArray* keys))completion
@@ -185,7 +267,10 @@
 
 - (instancetype) clientWithSecretKey:(NSString *)key
 {
-	return [[[self class] alloc] initWithCredentials:[self credentialsWithSecretKey:key]];
+	// Keep the verified preference for this session. Recheck it on the next launch.
+	MBClient* client = [[[self class] alloc] initWithCredentials:[self credentialsWithSecretKey:key]];
+	client->_usingAI = self.usingAI;
+	return client;
 }
 
 - (BOOL) saveCredentials
