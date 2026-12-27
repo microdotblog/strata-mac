@@ -241,7 +241,7 @@
 {
 	return @{
 		(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-		(__bridge id)kSecAttrService: @"blog.micro.strata.desktop",
+		(__bridge id)kSecAttrService: NSBundle.mainBundle.bundleIdentifier,
 		(__bridge id)kSecAttrAccount: @"Strata Sync"
 	};
 }

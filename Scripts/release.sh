@@ -16,7 +16,7 @@ PLIST="$APP_PATH/Contents/Info.plist"
 TOOLS="$(cd "$(dirname "$0")/../Shared/Sparkle/bin" && pwd)"
 ZIP_NAME="Strata_${SHORT_VERSION}.zip"
 
-if [ "$(plutil -extract CFBundleIdentifier raw "$PLIST")" != "blog.micro.strata.desktop" ] ||
+if [ "$(plutil -extract CFBundleIdentifier raw "$PLIST")" != "blog.micro.strata.mac" ] ||
 	[ "$(plutil -extract CFBundleShortVersionString raw "$PLIST")" != "$SHORT_VERSION" ] ||
 	[ "$(plutil -extract CFBundleVersion raw "$PLIST")" != "$BUILD_VERSION" ]; then
 	echo "Expected Strata $SHORT_VERSION ($BUILD_VERSION). Check the app and version numbers." >&2

@@ -14,7 +14,7 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: 3F9MDJ6K4E
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: 1
+    CURRENT_PROJECT_VERSION: 2
     HEADER_SEARCH_PATHS: "$(SRCROOT)/Vendor/FMDB $(SRCROOT)/Vendor/RSCore $(SRCROOT)/Source"
 targets:
   Strata:
@@ -41,7 +41,7 @@ targets:
       - sdk: UniformTypeIdentifiers.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: blog.micro.strata.desktop
+        PRODUCT_BUNDLE_IDENTIFIER: blog.micro.strata.mac
         ENABLE_APP_SANDBOX: YES
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
         ENABLE_HARDENED_RUNTIME: YES
@@ -79,7 +79,7 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [md]
         CFBundleURLTypes:
-          - CFBundleURLName: blog.micro.strata.desktop
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [strata]
   StrataTests:
     type: bundle.unit-test
@@ -90,7 +90,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: blog.micro.strata.desktop.tests
+        PRODUCT_BUNDLE_IDENTIFIER: blog.micro.strata.mac.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Strata.app/Contents/MacOS/Strata"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
