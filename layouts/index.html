@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf7f2">
+  <title>Strata — Notes for Micro.blog</title>
+  <meta name="description" content="Jot down ideas, draft blog posts, and keep a journal with Strata for Micro.blog. Notes are private by default and end-to-end encrypted.">
+  <link rel="canonical" href="https://strata.micro.blog/">
+  <link rel="icon" type="image/png" href="/uploads/2024/icon-180.png">
+  <link rel="apple-touch-icon" href="/uploads/2024/icon-180.png">
+  <meta property="og:title" content="Strata — Notes for Micro.blog">
+  <meta property="og:url" content="https://strata.micro.blog/">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="Jot down ideas, draft blog posts, and keep a journal. Notes are private by default and end-to-end encrypted.">
+  <meta property="og:image" content="https://strata.micro.blog/uploads/2026/7cb773032c7c2d1d5d72455f.png">
+  <meta property="og:image:alt" content="Strata for Mac showing a notebook of ideas, travel plans, and drafts beside an open Markdown note.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" href="https://strata.micro.blog/feed.xml" type="application/rss+xml" title="Strata for Micro.blog">
+  <link rel="alternate" href="https://strata.micro.blog/feed.json" type="application/json" title="Strata for Micro.blog">
+  <link rel="me" href="https://micro.blog/manton">
+  <link rel="me" href="https://twitter.com/mantonsblog">
+  <link rel="me" href="https://github.com/manton">
+  <link rel="EditURI" type="application/rsd+xml" href="https://strata.micro.blog/rsd.xml">
+  <link rel="authorization_endpoint" href="https://micro.blog/indieauth/auth">
+  <link rel="token_endpoint" href="https://micro.blog/indieauth/token">
+  <link rel="subscribe" href="https://micro.blog/users/follow">
+  <link rel="webmention" href="https://micro.blog/webmention">
+  <link rel="micropub" href="https://micro.blog/micropub">
+  <link rel="microsub" href="https://micro.blog/microsub">
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #faf7f2;
+      --ink: #292d27;
+      --muted: #5f645a;
+      --orange: #e56600;
+      --rule: #deddd3;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1.5rem; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 1rem/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    img { display: block; width: 100%; height: auto; }
+    h1, h2, p { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    a:hover { color: #ae4600; }
+    a:focus-visible { outline: 3px solid #ad4900; outline-offset: 5px; }
+    .wrap { width: min(73.75rem, 100% - clamp(2.5rem, 7vw, 6rem)); margin-inline: auto; }
+    .icon {
+      flex: none;
+      width: 1em;
+      height: 1em;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .site-header { border-bottom: 1px solid var(--rule); }
+    .header-inner, nav, .brand, .button {
+      display: flex;
+      align-items: center;
+    }
+    .header-inner { justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; min-height: 6.25rem; }
+    .brand {
+      gap: .41em;
+      font-size: 1.8125rem;
+      font-weight: 650;
+      letter-spacing: -.048em;
+      line-height: 1;
+    }
+    .brand img { width: 1.45em; border-radius: .35em; box-shadow: 0 2px 4px #783e0910; }
+    .brand-period { color: var(--orange); }
+    nav { margin-left: auto; gap: 1.875rem; font-size: .875rem; font-weight: 500; }
+    nav a { display: inline-flex; align-items: center; gap: .25rem; min-height: 2.75rem; }
+    .button {
+      justify-content: center;
+      gap: .6rem;
+      color: var(--paper);
+      background: var(--ink);
+      border-radius: .625rem;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    .button:hover { color: var(--paper); background: #41483b; }
+    .header-inner .icon { font-size: 1rem; }
+    .intro {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: baseline;
+      gap: .25rem .75rem;
+      padding-top: 1.375rem;
+      line-height: 1.3;
+      text-align: center;
+      text-wrap: balance;
+    }
+    h1 {
+      font-size: 1.375rem;
+      letter-spacing: -.04em;
+      font-weight: 650;
+    }
+    .intro p { color: var(--muted); font-size: clamp(1rem, 1.7vw, 1.25rem); }
+    .showcase {
+      /* The window starts 76px into the 2024px-wide screenshot's shadow. */
+      margin-top: calc(1.6875rem - min(3.755%, 2.375rem));
+      background:
+        linear-gradient(var(--paper), transparent 22%, transparent 76%, var(--paper)),
+        url("https://strata.micro.blog/uploads/2026/83f98e292c833e2935c28944.webp") center / 100% 100% no-repeat;
+    }
+    .screen {
+      display: block;
+      width: min(100%, 63.25rem);
+      margin-inline: auto;
+    }
+    .downloads { text-align: center; padding-bottom: clamp(2.5rem, 5vw, 4rem); }
+    .stores { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }
+    .stores .button {
+      min-height: 3.875rem;
+      padding: .625rem 1.125rem;
+      border-radius: .75rem;
+      text-align: left;
+      font-size: 1.0625rem;
+      letter-spacing: -.018em;
+      border: 1px solid var(--ink);
+    }
+    .stores small { display: block; font-size: .6875rem; font-weight: 450; letter-spacing: .01em; margin-bottom: .16rem; }
+    .stores .mac small { margin: .16rem 0 0; }
+    .stores .icon { font-size: 1.75rem; }
+    .stores .mobile { border-color: #b2b6a8; color: var(--ink); background: transparent; }
+    .stores .mobile:hover { background: #eeeee5; border-color: #888f7d; }
+    .downloads p { margin-top: 1rem; font-size: .9rem; color: var(--muted); text-wrap: balance; }
+    .downloads p a { text-decoration: underline; text-underline-offset: .18em; }
+    .features {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: clamp(2rem, 5vw, 4.5rem);
+      padding: clamp(2.5rem, 5vw, 4rem) 0;
+      border-top: 1px solid var(--rule);
+    }
+    .features .icon { display: block; font-size: 1.65rem; color: var(--orange); }
+    h2 { font-size: 1.25rem; line-height: 1.25; font-weight: 650; letter-spacing: -.025em; margin: 1rem 0 .5rem; }
+    .features p { color: var(--muted); line-height: 1.65; text-wrap: pretty; }
+    @media (max-width: 46rem) {
+      .header-inner { min-height: 4.875rem; }
+      .header-inner nav { gap: 1rem; }
+      .brand { font-size: 1.5rem; }
+      .features { grid-template-columns: 1fr; gap: 2rem; }
+      .features article { display: grid; grid-template-columns: auto 1fr; column-gap: 1rem; }
+      .features .icon { grid-row: span 2; }
+      h2 { margin-top: 0; }
+      .showcase { margin-bottom: 1.25rem; }
+    }
+    @media (max-width: 36rem) {
+      .stores { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; max-width: 23rem; margin-inline: auto; }
+      .stores .button { font-size: .95rem; gap: .45rem; padding-inline: .35rem; }
+      .stores .icon { font-size: 1.4rem; }
+      .stores .mac { grid-column: 1 / -1; }
+    }
+    @media (max-width: 21rem) {
+      .brand { font-size: 1.25rem; }
+      .header-inner nav { gap: .75rem; font-size: .8125rem; }
+      .stores { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body id="top">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="arrow-up-right" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="pen" viewBox="0 0 24 24"><path d="m15 4 5 5M5 19l4-1L21 6a2 2 0 0 0-3-3L6 15l-1 4ZM12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/></symbol>
+    <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.8 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.7.8-3.4.8s-1.8-.8-3-.8c-1.5 0-2.9.9-3.7 2.2-1.6 2.7-.4 6.7 1.1 8.9.8 1.1 1.7 2.3 2.9 2.2 1.2 0 1.6-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.1c.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.6-1-2.6-3.3ZM15.5 5.8c.6-.8 1.1-1.9 1-3-.9.1-2.1.6-2.8 1.4-.6.7-1.2 1.8-1.1 2.8 1 .1 2.2-.5 2.9-1.2Z"/></symbol>
+    <symbol id="android" viewBox="0 0 24 24"><path d="m7 5-2-3m12 3 2-3M4 10h16M4 10a8 8 0 0 1 16 0v7H4zM8 17v4m8-4v4M1 11v5m22-5v5"/><path d="M8 7h.01M16 7h.01" stroke-width="2.6"/></symbol>
+    <symbol id="mac" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="1.5"/><path d="M2 19.5h20"/></symbol>
+    <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V2m-4 4 4-4 4 4M8 10H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-3"/></symbol>
+    <symbol id="journal" viewBox="0 0 24 24"><path d="M5 19a2.5 2.5 0 0 1 2.5-2.5H20V3H7.5A2.5 2.5 0 0 0 5 5.5V19a2.5 2.5 0 0 0 2.5 2.5H20M18 17v4M10 3v13.5"/></symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="Strata home">
+        <img src="/uploads/2024/icon-180.png" width="42" height="42" alt="">
+        <span>Strata<span class="brand-period" aria-hidden="true">.</span></span>
+      </a>
+      <nav aria-label="Main">
+        <a href="https://help.micro.blog/">Help</a>
+        <a href="https://micro.blog/">Micro.blog <svg class="icon" aria-hidden="true"><use href="#arrow-up-right"/></svg></a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap intro">
+      <h1>Notes for Micro.blog.</h1>
+      <p>Private by default and end-to-end encrypted.</p>
+    </div>
+    <div class="showcase">
+      <img class="screen" src="https://strata.micro.blog/uploads/2026/7cb773032c7c2d1d5d72455f.png" width="2024" height="1444" fetchpriority="high" alt="Strata for Mac showing a notebook of ideas, travel plans, and drafts beside an open Markdown note.">
+    </div>
+
+    <section class="wrap downloads" id="download" aria-label="Download Strata">
+      <div class="stores">
+        <a class="button mac" href="https://s3.amazonaws.com/micro.blog/mac/Strata_1.0.zip">
+          <svg class="icon" aria-hidden="true"><use href="#mac"/></svg>
+          <span>Download Mac beta<small>macOS 14 or later</small></span>
+        </a>
+        <a class="button mobile" href="https://apps.apple.com/us/app/strata-for-micro-blog/id6474192080">
+          <svg class="icon" aria-hidden="true"><use href="#apple"/></svg>
+          <span><small>Download for</small>iPhone &amp; iPad</span>
+        </a>
+        <a class="button mobile" href="https://play.google.com/store/apps/details?id=blog.micro.strata">
+          <svg class="icon" aria-hidden="true"><use href="#android"/></svg>
+          <span><small>Get it for</small>Android</span>
+        </a>
+      </div>
+      <p>Strata requires a <a href="https://micro.blog/">Micro.blog account</a> for sync and sharing.</p>
+    </section>
+
+    <section class="wrap features" id="features" aria-label="Using Strata">
+      <article>
+        <svg class="icon" aria-hidden="true"><use href="#pen"/></svg>
+        <h2>Draft a blog post</h2>
+        <p>Jot down ideas or brainstorm future blog posts. Notes use Markdown, so it’s easy to turn a note into a draft later.</p>
+      </article>
+      <article>
+        <svg class="icon" aria-hidden="true"><use href="#share"/></svg>
+        <h2>Share a note</h2>
+        <p>Send friends or family a unique link to a note. It won’t be listed on your blog, but anyone with the link can read it.</p>
+      </article>
+      <article>
+        <svg class="icon" aria-hidden="true"><use href="#journal"/></svg>
+        <h2>Keep a journal</h2>
+        <p>Write just for yourself in a private notebook. When you have something to share with the world, publish it on your blog.</p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
