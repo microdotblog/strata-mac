@@ -219,8 +219,10 @@ static NSString* TestKey(void)
 - (void) testMarkdownExport
 {
 	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
-	XCTAssertNotNil([file itemWithTitle:@"Export Note…"]);
-	XCTAssertNotNil([file itemWithTitle:@"Export Notebook…"]);
+	NSMenu* exportMenu = [file itemWithTitle:@"Export"].submenu;
+	XCTAssertEqualObjects([exportMenu.itemArray valueForKey:@"title"], (@[@"Notebook…", @"Note…"]));
+	XCTAssertEqualObjects(NSStringFromSelector([exportMenu itemWithTitle:@"Notebook…"].action), @"exportNotebook:");
+	XCTAssertEqualObjects(NSStringFromSelector([exportMenu itemWithTitle:@"Note…"].action), @"exportNote:");
 	MBNote* first = [self.store newNoteInNotebook:nil];
 	NSString* source = @"# Field Notes\n\nBirds 🐦\n";
 	[self.store editNote:first text:source];
@@ -808,7 +810,7 @@ static NSString* TestKey(void)
 	MBNote* note = main.editor.note;
 	[main.editor.textView insertText:@"Test" replacementRange:NSMakeRange(0, 0)];
 	NSMenu* file = [NSApp.mainMenu itemWithTitle:@"File"].submenu;
-	NSMenuItem* deleteNote = [file itemWithTitle:@"Delete Note…"];
+	NSMenuItem* deleteNote = [file itemWithTitle:@"Delete Note"];
 	XCTAssertEqual([file indexOfItem:deleteNote], [file indexOfItemWithTitle:@"Refresh"] + 1);
 	XCTAssertEqual(deleteNote.keyEquivalentModifierMask, NSEventModifierFlagCommand);
 	// The test host runs without a key window, so exercise the enabled command in isolation.
@@ -1107,8 +1109,8 @@ static NSString* TestKey(void)
 	[main configureNoteMenu:menu];
 	NSMenu* context = [self menuForRow:0 inController:main];
 	BOOL showIcons = [NSUserDefaults.standardUserDefaults boolForKey:@"ShowMenuIcons"];
+	XCTAssertEqual([context itemWithTitle:@"Delete Note"].image != nil, showIcons);
 	for (NSMenu* commands in @[menu, context]) {
-		XCTAssertEqual([commands itemWithTitle:@"Delete Note…"].image != nil, showIcons);
 		XCTAssertEqual([commands itemWithTitle:@"Move to Notebook"].image != nil, showIcons);
 		NSMenu* move = [commands itemWithTitle:@"Move to Notebook"].submenu;
 		XCTAssertNotNil(move.itemArray.firstObject.image);
@@ -1156,7 +1158,7 @@ static NSString* TestKey(void)
 	XCTAssertTrue([self.store flush]);
 	XCTAssertEqualObjects([self.store.folder readFile:copy.localID], original.text);
 	context = [self menuForRow:0 inController:main];
-	[context performActionForItemAtIndex:[context indexOfItemWithTitle:@"Markdown Preview"]];
+	[context performActionForItemAtIndex:[context indexOfItemWithTitle:@"Preview"]];
 	XCTAssertEqual(main.editor.note, original);
 	XCTAssertTrue(main.editor.previewing);
 	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
@@ -1202,7 +1204,7 @@ static NSString* TestKey(void)
 	[main newNote:nil];
 	NSMenu* menu = [NSApp.mainMenu itemWithTitle:@"Note"].submenu;
 	[main configureNoteMenu:menu];
-	NSMenuItem* preview = [menu itemWithTitle:@"Markdown Preview"];
+	NSMenuItem* preview = [menu itemWithTitle:@"Preview"];
 	XCTAssertEqualObjects(preview.keyEquivalent, @"P");
 	MBEditorController* editor = main.editor;
 	NSString* text = @"# Heading\n\nA **note**";
@@ -1232,8 +1234,13 @@ static NSString* TestKey(void)
 	[editor.textView insertText:@"Edited" replacementRange:NSMakeRange(2, 7)];
 	XCTAssertEqualObjects([[other valueForKey:@"preview"] string], @"Edited\nA note");
 	XCTAssertFalse(editor.previewing);
-	[[other valueForKey:@"editButton"] performClick:nil];
+	NSButton* close = [other valueForKey:@"closePreviewButton"];
+	XCTAssertFalse(close.hidden);
+	XCTAssertEqualObjects(close.title, @"Preview");
+	XCTAssertNotNil(close.image);
+	[close performClick:nil];
 	XCTAssertFalse(other.previewing);
+	XCTAssertTrue(close.hidden);
 	editor.previewing = YES;
 	[main newNote:nil];
 	XCTAssertFalse(editor.previewing);
@@ -1312,7 +1319,11 @@ static NSString* TestKey(void)
 	NSMenu* context = [self menuForRow:1 inController:main];
 	NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Note"];
 	[main configureNoteMenu:menu];
-	XCTAssertEqualObjects([menu.itemArray valueForKey:@"title"], [context.itemArray valueForKey:@"title"]);
+	XCTAssertNil([menu itemWithTitle:@"Delete Note"]);
+	XCTAssertEqual(context.numberOfItems, menu.numberOfItems + 2);
+	XCTAssertEqualObjects([menu.itemArray valueForKey:@"title"], [[context.itemArray subarrayWithRange:NSMakeRange(0, menu.numberOfItems)] valueForKey:@"title"]);
+	XCTAssertTrue([context itemAtIndex:menu.numberOfItems].isSeparatorItem);
+	XCTAssertEqualObjects(context.itemArray.lastObject.title, @"Delete Note");
 	XCTAssertEqual([context itemAtIndex:0].representedObject, older);
 	XCTAssertFalse([context itemAtIndex:1].enabled);
 	[context performActionForItemAtIndex:0];
@@ -1342,7 +1353,7 @@ static NSString* TestKey(void)
 	MBNote* selected = main.editor.note;
 	[self.store editNote:selected text:@"Keep this note"];
 	NSMenu* context = [self menuForRow:0 inController:main];
-	NSMenuItem* item = [context itemWithTitle:@"Delete Note…"];
+	NSMenuItem* item = [context itemWithTitle:@"Delete Note"];
 	XCTAssertTrue(item.enabled);
 	XCTAssertEqual(item.representedObject, clicked);
 	XCTAssertEqual(main.editor.note, selected);
@@ -2021,6 +2032,150 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects(url.queryItems.lastObject.value, @"");
 }
 
+- (NSArray<NSString*> *) highlightedStringsIn:(NSTextView *)view
+{
+	NSMutableArray* strings = [NSMutableArray array];
+	for (NSUInteger i = 0; i < view.string.length; ) {
+		NSRange range;
+		NSColor* color = [view.layoutManager temporaryAttribute:NSBackgroundColorAttributeName atCharacterIndex:i
+			longestEffectiveRange:&range inRange:NSMakeRange(0, view.string.length)];
+		if (color) {
+			[strings addObject:[view.string substringWithRange:range]];
+		}
+		i = NSMaxRange(range);
+	}
+	return strings;
+}
+
+- (void) testSearchHighlightsFollowEditsAndPreviewWithoutChangingTheNote
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main newNote:nil];
+	MBNote* note = main.editor.note;
+	NSTextView* source = main.editor.textView;
+	[source insertText:@"# Books\n📚 **BOOKS** and books to read" replacementRange:NSMakeRange(0, 0)];
+	source.selectedRange = NSMakeRange(2, 5);
+	NSDate* modified = note.updatedAt;
+	NSAttributedString* original = [source.textStorage copy];
+	NSSearchField* search = [[main valueForKey:@"searchItem"] searchField];
+	search.stringValue = @"books";
+	[search sendAction:search.action to:search.target];
+	NSArray* matches = @[@"Books", @"BOOKS", @"books"];
+	XCTAssertEqualObjects([self highlightedStringsIn:source], matches);
+	XCTAssertTrue(NSEqualRanges(source.selectedRange, NSMakeRange(2, 5)));
+	XCTAssertTrue([source.textStorage isEqualToAttributedString:original]);
+	XCTAssertEqualObjects(note.updatedAt, modified);
+	XCTAssertTrue(source.undoManager.canUndo);
+
+	main.editor.previewing = YES;
+	NSTextView* preview = [main.editor valueForKey:@"preview"];
+	XCTAssertEqualObjects([self highlightedStringsIn:preview], matches);
+	search.stringValue = @"books to read";
+	[search sendAction:search.action to:search.target];
+	XCTAssertEqualObjects([self highlightedStringsIn:preview], (@[@"books to read"]));
+	main.editor.previewing = NO;
+	XCTAssertEqualObjects([self highlightedStringsIn:source], (@[@"books to read"]));
+	[source insertText:@"BOOKS TO READ" replacementRange:NSMakeRange(2, 5)];
+	XCTAssertEqualObjects([self highlightedStringsIn:source], (@[@"BOOKS TO READ", @"books to read"]));
+	[self.store editNote:note text:@"New text: Books to Read"];
+	XCTAssertEqualObjects([self highlightedStringsIn:source], (@[@"Books to Read"]));
+	search.stringValue = @"";
+	[search sendAction:search.action to:search.target];
+	XCTAssertEqual([self highlightedStringsIn:source].count, 0u);
+	XCTAssertEqual([self highlightedStringsIn:preview].count, 0u);
+	main.editor.previewing = YES;
+	XCTAssertEqual([self highlightedStringsIn:preview].count, 0u);
+	[main close];
+}
+
+- (BOOL) rangeIsVisible:(NSRange)range inTextView:(NSTextView *)view
+{
+	[view.window layoutIfNeeded];
+	NSLayoutManager* layout = view.layoutManager;
+	NSRange glyphs = [layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];
+	NSRect rect = [layout boundingRectForGlyphRange:glyphs inTextContainer:view.textContainer];
+	return NSIntersectsRect(view.visibleRect, NSOffsetRect(rect, view.textContainerOrigin.x, view.textContainerOrigin.y));
+}
+
+- (void) testSearchResultNavigation
+{
+	MBAppDelegate* app = [self appWithSync];
+	MBNotesController* main = [app valueForKey:@"main"];
+	[main newNote:nil];
+	NSString* gap = [@"" stringByPaddingToLength:1800 withString:@"Another line.\n\n" startingAtIndex:0];
+	NSString* body = [NSString stringWithFormat:@"%@**First** match%@Second MATCH%@Last match", gap, gap, gap];
+	MBNote* result = main.editor.note;
+	[self.store editNote:result text:body];
+	[main newNote:nil];
+	[self.store editNote:main.editor.note text:@"Different note"];
+	[main.window layoutIfNeeded];
+	NSSearchField* field = [[main valueForKey:@"searchItem"] searchField];
+	field.stringValue = @"match";
+	[field sendAction:field.action to:field.target];
+	NSMenu* edit = [NSApp.mainMenu itemWithTitle:@"Edit"].submenu;
+	NSMenuItem* next = [edit itemWithTitle:@"Find Next"];
+	NSMenuItem* previous = [edit itemWithTitle:@"Find Previous"];
+	XCTAssertFalse([app validateMenuItem:next]);
+	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+	NSTextView* source = main.editor.textView;
+	XCTAssertEqual(main.editor.note, result);
+	XCTAssertTrue([self rangeIsVisible:[body rangeOfString:@"match"] inTextView:source]);
+	XCTAssertEqual(source.selectedRange.length, 0u);
+	XCTAssertTrue([app validateMenuItem:next]);
+	XCTAssertTrue([app validateMenuItem:previous]);
+	NSEvent* forward = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
+		timestamp:0 windowNumber:0 context:nil characters:@"g" charactersIgnoringModifiers:@"g" isARepeat:NO keyCode:5];
+	NSEvent* backward = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand | NSEventModifierFlagShift
+		timestamp:0 windowNumber:0 context:nil characters:@"G" charactersIgnoringModifiers:@"G" isARepeat:NO keyCode:5];
+	id oldTarget = next.target;
+	next.target = previous.target = app;
+	@try {
+		XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:forward]);
+		XCTAssertTrue(NSEqualRanges(source.selectedRange, [body rangeOfString:@"MATCH"]));
+		XCTAssertTrue([self rangeIsVisible:source.selectedRange inTextView:source]);
+		XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:backward]);
+		XCTAssertTrue(NSEqualRanges(source.selectedRange, [body rangeOfString:@"match"]));
+		XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:backward]);
+		XCTAssertTrue(NSEqualRanges(source.selectedRange, [body rangeOfString:@"match" options:NSBackwardsSearch]));
+		XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:forward]);
+		XCTAssertTrue(NSEqualRanges(source.selectedRange, [body rangeOfString:@"match"]));
+		main.editor.previewing = YES;
+		NSTextView* preview = [main.editor valueForKey:@"preview"];
+		XCTAssertTrue([self rangeIsVisible:[preview.string rangeOfString:@"match"] inTextView:preview]);
+		XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:forward]);
+		XCTAssertTrue(NSEqualRanges(preview.selectedRange, [preview.string rangeOfString:@"MATCH"]));
+		XCTAssertEqualObjects(result.text, body);
+		field.stringValue = @"**First**";
+		[field sendAction:field.action to:field.target];
+		XCTAssertFalse([app validateMenuItem:next]);
+		main.editor.previewing = NO;
+		XCTAssertTrue([app validateMenuItem:next]);
+		[main openRow:nil];
+		NSWindowController* window = [main valueForKey:@"windows"][result.localID];
+		MBEditorController* other = (id)window.contentViewController;
+		XCTAssertTrue([self rangeIsVisible:[body rangeOfString:@"**First**"] inTextView:other.textView]);
+		[other findMatchBackwards:YES];
+		XCTAssertTrue(NSEqualRanges(other.textView.selectedRange, [body rangeOfString:@"**First**"]));
+		field.stringValue = @"match";
+		[field sendAction:field.action to:field.target];
+		other.textView.selectedRange = NSMakeRange(NSMaxRange([body rangeOfString:@"MATCH"]), 0);
+		[other findMatchBackwards:NO];
+		XCTAssertTrue(NSEqualRanges(other.textView.selectedRange, [body rangeOfString:@"match" options:NSBackwardsSearch]));
+		[other.textView insertText:@"edited" replacementRange:other.textView.selectedRange];
+		[other findMatchBackwards:YES];
+		XCTAssertTrue(NSEqualRanges(other.textView.selectedRange, [body rangeOfString:@"MATCH"]));
+		field.stringValue = @"";
+		[field sendAction:field.action to:field.target];
+		XCTAssertFalse([app validateMenuItem:previous]);
+		XCTAssertFalse(other.hasSearchMatches);
+	}
+	@finally {
+		next.target = previous.target = oldTarget;
+		[main closeEditors];
+		[main close];
+	}
+}
+
 - (void) testToolbarSearch
 {
 	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
@@ -2174,6 +2329,14 @@ static NSString* TestKey(void)
 	NSToolbar* toolbar = settings.window.toolbar;
 	XCTAssertEqualObjects([toolbar.items valueForKey:@"label"], (@[@"General", @"Notebooks", @"Secret Key"]));
 	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"General");
+	NSButton* folder = nil;
+	for (NSView* view in settings.window.contentView.subviews) {
+		if ([view isKindOfClass:NSButton.class] && [[(NSButton *)view title] isEqual:@"Show Notes Folder"]) {
+			folder = (NSButton *)view;
+		}
+	}
+	XCTAssertEqual(folder.target, settings);
+	XCTAssertEqualObjects(NSStringFromSelector(folder.action), @"showNotesFolder:");
 	[settings showNotebooks:nil];
 	XCTAssertEqualObjects(toolbar.selectedItemIdentifier, @"Notebooks");
 	CGFloat top = NSMaxY(settings.window.frame);
@@ -2281,6 +2444,42 @@ static NSString* TestKey(void)
 	[main close];
 }
 
+- (void) testProgressBesideNotebookPicker
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	[main.window setFrameAutosaveName:@""];
+	NSSplitViewController* split = (id)main.window.contentViewController;
+	split.splitView.autosaveName = nil;
+	[main showWindow:nil];
+	NSPopUpButton* popup = [main valueForKey:@"notebookButton"];
+	NSProgressIndicator* spinner = [main valueForKey:@"spinner"];
+	NSView* controls = main.window.toolbar.items.firstObject.view;
+	XCTAssertTrue([spinner isDescendantOf:controls]);
+	XCTAssertFalse(spinner.displayedWhenStopped);
+	[self startSync];
+	main.sync = self.sync;
+	XCTAssertEqualObjects(spinner.toolTip, @"Syncing…");
+	for (NSNumber* width in @[@210, @380, @440]) {
+		[split.splitView setPosition:width.doubleValue ofDividerAtIndex:0];
+		[main.window layoutIfNeeded];
+		NSView* sidebar = split.splitViewItems.firstObject.viewController.view;
+		NSRect list = [main.tableView.enclosingScrollView convertRect:main.tableView.enclosingScrollView.bounds toView:nil];
+		NSRect area = [sidebar convertRect:sidebar.bounds toView:nil];
+		NSRect button = [popup convertRect:popup.bounds toView:nil];
+		NSRect progress = [spinner convertRect:spinner.bounds toView:nil];
+		XCTAssertEqualWithAccuracy(NSMinY(list), NSMinY(area), 1);
+		XCTAssertFalse(spinner.hiddenOrHasHiddenAncestor);
+		XCTAssertGreaterThan(NSMinX(progress), NSMaxX(button));
+		XCTAssertLessThan(NSMaxX(progress), NSMaxX(area));
+		XCTAssertEqualWithAccuracy(NSMidY(progress), NSMidY(button), 2);
+	}
+	NSRect before = popup.frame;
+	[self.client reply:@{ @"items": @[] }];
+	[main.window layoutIfNeeded];
+	XCTAssertTrue(NSEqualRects(before, popup.frame));
+	[main close];
+}
+
 - (void) testNotebookSettings
 {
 	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
@@ -2289,7 +2488,7 @@ static NSString* TestKey(void)
 	split.splitView.autosaveName = nil;
 	[main showWindow:nil];
 	NSPopUpButton* popup = [main valueForKey:@"notebookButton"];
-	XCTAssertEqual(main.window.toolbar.items.firstObject.view, popup);
+	XCTAssertTrue([popup isDescendantOf:main.window.toolbar.items.firstObject.view]);
 	[popup selectItem:popup.lastItem];
 	[popup sendAction:popup.action to:popup.target];
 	XCTAssertNil(main.selectedNotebookID);
@@ -2509,7 +2708,7 @@ static NSString* TestKey(void)
 		XCTAssertNotNil([file itemWithTitle:title]);
 	}
 	XCTAssertTrue([file itemAtIndex:[file indexOfItemWithTitle:@"Save"] + 1].isSeparatorItem);
-	for (NSString* title in @[ @"Notebooks", @"Sign In Again…", @"Update Secret Key…", @"Notes Settings on Micro.blog…" ]) {
+	for (NSString* title in @[ @"Notebooks", @"Show Notes Folder", @"Export Note…", @"Export Notebook…", @"Sign In Again…", @"Update Secret Key…", @"Notes Settings on Micro.blog…" ]) {
 		XCTAssertNil([file itemWithTitle:title]);
 	}
 	XCTAssertNil([file itemWithTitle:@"Sync Now"]);
@@ -2584,9 +2783,16 @@ static NSString* TestKey(void)
 	XCTAssertEqual(main.tableView.numberOfRows, 1);
 	[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
 	XCTAssertEqualObjects(main.editor.note.text, @"Reading list");
+	XCTAssertEqualObjects([self highlightedStringsIn:main.editor.textView], (@[@"Reading"]));
+	[main openRow:nil];
+	NSWindowController* window = [main valueForKey:@"windows"][main.editor.note.localID];
+	MBEditorController* other = (id)window.contentViewController;
+	XCTAssertEqualObjects([self highlightedStringsIn:other.textView], (@[@"Reading"]));
 	[main.notebooksMenu performActionForItemAtIndex:0];
 	XCTAssertEqual(main.tableView.numberOfRows, 0);
 	XCTAssertNil(main.editor.note);
+	XCTAssertEqual([self highlightedStringsIn:other.textView].count, 0u);
+	[main closeEditors];
 	[main close];
 }
 

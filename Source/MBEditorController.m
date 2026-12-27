@@ -7,11 +7,12 @@
 @property (strong) NSUndoManager* textUndoManager;
 @property (strong) MBEditorPreferences* preferences;
 @property (strong) NSTextView* preview;
-@property (strong) NSButton* editButton;
+@property (strong) NSArray<NSValue*>* searchMatches;
+@property (assign) NSRange selectionAtFirstMatch;
+@property (strong) NSButton* closePreviewButton;
 @property (strong) NSTextField* emptyLabel;
 @property (strong) NSTextField* infoLabel;
 @property (strong) NSLayoutConstraint* infoHeight;
-@property (strong) NSLayoutConstraint* infoTrailing;
 @property (strong) NSTextField* sharedLabel;
 @property (strong) NSTextField* sharedLink;
 @property (strong) NSButton* linkCopyButton;
@@ -66,20 +67,23 @@
 	self.preview.usesFindBar = YES;
 	[self.preview setAccessibilityLabel:@"Markdown preview"];
 	[self.view addSubview:rendered];
-	self.editButton = [NSButton buttonWithTitle:@"Edit" target:self action:@selector(exitPreview:)];
-	self.editButton.controlSize = NSControlSizeSmall;
-	self.editButton.toolTip = @"Edit Markdown (⇧⌘P)";
-	self.editButton.translatesAutoresizingMaskIntoConstraints = NO;
-	[self.view addSubview:self.editButton];
 	[self applyPreferences];
 
 	self.infoLabel = [NSTextField labelWithString:@""];
 	self.infoLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
 	self.infoLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-	self.infoLabel.translatesAutoresizingMaskIntoConstraints = NO;
+	self.closePreviewButton = [NSButton buttonWithTitle:@"Preview" image:[NSImage imageWithSystemSymbolName:@"xmark.circle" accessibilityDescription:nil] target:self action:@selector(exitPreview:)];
+	self.closePreviewButton.imagePosition = NSImageRight;
+	self.closePreviewButton.bordered = NO;
+	self.closePreviewButton.font = self.infoLabel.font;
+	self.closePreviewButton.toolTip = @"Close Preview (⇧⌘P)";
+	[self.closePreviewButton setAccessibilityLabel:@"Close Preview"];
+	[self.closePreviewButton setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+	NSStackView* infoRow = [NSStackView stackViewWithViews:@[self.closePreviewButton, self.infoLabel]];
+	infoRow.alignment = NSLayoutAttributeCenterY;
+	infoRow.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:infoRow];
 	self.infoHeight = [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor];
-	self.infoTrailing = [self.infoLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20];
-	[self.view addSubview:self.infoLabel];
 
 	self.sharedLabel = [NSTextField labelWithString:@""];
 	self.sharedLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
@@ -115,17 +119,15 @@
 	self.emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
 	[self.view addSubview:self.emptyLabel];
 	[NSLayoutConstraint activateConstraints:@[
-		[self.infoLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
-		self.infoTrailing,
-		[self.infoLabel.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:17], self.infoHeight,
-		[self.editButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
-		[self.editButton.centerYAnchor constraintEqualToAnchor:self.infoLabel.centerYAnchor],
+		[infoRow.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
+		[infoRow.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-20],
+		[infoRow.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:17], self.infoHeight,
 		[rendered.topAnchor constraintEqualToAnchor:scroll.topAnchor],
 		[rendered.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor],
 		[rendered.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
 		[rendered.trailingAnchor constraintEqualToAnchor:scroll.trailingAnchor],
 		[scroll.bottomAnchor constraintEqualToAnchor:self.sharedLink.topAnchor],
-		[self.sharedLabel.leadingAnchor constraintEqualToAnchor:self.infoLabel.leadingAnchor],
+		[self.sharedLabel.leadingAnchor constraintEqualToAnchor:infoRow.leadingAnchor],
 		[self.sharedLabel.firstBaselineAnchor constraintEqualToAnchor:self.sharedLink.firstBaselineAnchor],
 		[self.sharedLink.leadingAnchor constraintEqualToAnchor:self.sharedLabel.trailingAnchor constant:5],
 		[self.linkCopyButton.leadingAnchor constraintEqualToAnchor:self.sharedLink.trailingAnchor constant:3],
@@ -175,6 +177,101 @@
 - (void) renderPreview
 {
 	[self.preview.textStorage setAttributedString:[MBMarkdownPreview render:self.note.text preferences:self.preferences]];
+	if (self.searchText.length) {
+		[self highlightMatchesIn:self.preview];
+	}
+}
+
+- (void) setSearchText:(NSString *)searchText
+{
+	if ([_searchText isEqualToString:searchText] || (!_searchText.length && !searchText.length)) {
+		return;
+	}
+	_searchText = [searchText copy];
+	if (self.isViewLoaded) {
+		[self highlightMatchesIn:self.textView];
+		if (self.previewing || (!searchText.length && self.preview.string.length)) {
+			[self highlightMatchesIn:self.preview];
+		}
+		[self showFirstSearchMatch];
+	}
+}
+
+- (NSTextView *) activeTextView
+{
+	return self.previewing ? self.preview : self.textView;
+}
+
+- (BOOL) hasSearchMatches
+{
+	return self.note && !self.note.isDeleted && self.searchMatches.count > 0;
+}
+
+- (void) showFirstSearchMatch
+{
+	if (self.hasSearchMatches) {
+		// Reveal the result without moving the user's insertion point.
+		NSTextView* view = self.activeTextView;
+		self.selectionAtFirstMatch = view.selectedRange;
+		[view scrollRangeToVisible:self.searchMatches.firstObject.rangeValue];
+	}
+}
+
+- (void) findMatchBackwards:(BOOL)backwards
+{
+	if (!self.hasSearchMatches) {
+		return;
+	}
+	NSTextView* view = self.activeTextView;
+	NSRange anchor = view.selectedRange;
+	if (NSEqualRanges(anchor, self.selectionAtFirstMatch)) {
+		anchor = self.searchMatches.firstObject.rangeValue;
+	}
+	self.selectionAtFirstMatch = NSMakeRange(NSNotFound, 0);
+	NSUInteger index = [self.searchMatches indexOfObjectWithOptions:backwards ? NSEnumerationReverse : 0
+		passingTest:^BOOL(NSValue* value, NSUInteger i, BOOL* stop) {
+			NSRange match = value.rangeValue;
+			return backwards ? NSMaxRange(match) <= anchor.location : match.location >= NSMaxRange(anchor);
+		}];
+	if (index == NSNotFound) {
+		index = backwards ? self.searchMatches.count - 1 : 0;
+	}
+	NSRange match = self.searchMatches[index].rangeValue;
+	view.selectedRange = match;
+	[view scrollRangeToVisible:match];
+	[view showFindIndicatorForRange:match];
+}
+
+- (void) highlightMatchesIn:(NSTextView *)view
+{
+	// Temporary attributes leave Markdown styling, undo and the selection intact.
+	NSString* text = view.string;
+	NSRange remaining = NSMakeRange(0, text.length);
+	NSLayoutManager* layout = view.layoutManager;
+	[layout removeTemporaryAttribute:NSBackgroundColorAttributeName forCharacterRange:remaining];
+	BOOL active = view == self.activeTextView;
+	if (active) {
+		self.searchMatches = nil;
+		self.selectionAtFirstMatch = NSMakeRange(NSNotFound, 0);
+	}
+	if (!self.searchText.length) {
+		return;
+	}
+	NSMutableArray* matches = active ? [NSMutableArray array] : nil;
+	NSColor* highlight = [NSColor.systemYellowColor colorWithAlphaComponent:0.42];
+	NSLocale* locale = NSLocale.currentLocale;
+	while (remaining.length) {
+		NSRange match = [text rangeOfString:self.searchText options:NSCaseInsensitiveSearch range:remaining locale:locale];
+		if (!match.length) {
+			break;
+		}
+		[layout addTemporaryAttribute:NSBackgroundColorAttributeName value:highlight forCharacterRange:match];
+		[matches addObject:[NSValue valueWithRange:match]];
+		remaining = NSMakeRange(NSMaxRange(match), text.length - NSMaxRange(match));
+	}
+	if (active) {
+		self.searchMatches = matches;
+	}
 }
 
 - (void) setPreviewing:(BOOL)previewing
@@ -188,12 +285,16 @@
 		[self renderPreview];
 		[self.preview scrollRangeToVisible:NSMakeRange(0, 0)];
 	}
+	else if (self.searchText.length) {
+		[self highlightMatchesIn:self.textView];
+	}
 	[self focusContent];
+	[self showFirstSearchMatch];
 }
 
 - (void) focusContent
 {
-	[self.view.window makeFirstResponder:self.previewing ? self.preview : self.textView];
+	[self.view.window makeFirstResponder:self.activeTextView];
 }
 
 - (void) exitPreview:(id)sender
@@ -249,8 +350,7 @@
 	}
 	self.textView.enclosingScrollView.hidden = self.previewing;
 	self.preview.enclosingScrollView.hidden = !self.previewing;
-	self.editButton.hidden = !self.previewing;
-	self.infoTrailing.constant = self.previewing ? -85 : -20;
+	self.closePreviewButton.hidden = !self.previewing;
 	NSString* text = note.text ?: @"";
 	BOOL changed = ![self.textView.string isEqual:text];
 	if (switched || changed) {
@@ -265,6 +365,9 @@
 			[self.textView scrollRangeToVisible:NSMakeRange(0, 0)];
 		}
 		self.updating = NO;
+		if (self.searchText.length) {
+			[self highlightMatchesIn:self.textView];
+		}
 		if (self.previewing) {
 			[self renderPreview];
 		}
@@ -291,9 +394,6 @@
 	self.preview.enclosingScrollView.backgroundColor = paper;
 	[self updateWindowBackground];
 	NSMutableArray* info = [NSMutableArray array];
-	if (self.previewing) {
-		[info addObject:@"Markdown Preview"];
-	}
 	NSURL* link = note.sharedLink;
 	BOOL shared = note.isShared && !note.isDeleted;
 	self.sharedLabel.stringValue = link ? @"Shared •" : @"Shared";
@@ -315,8 +415,11 @@
 		[info addObject:@"Edited locally"];
 	}
 	self.infoLabel.stringValue = [info componentsJoinedByString:@"  ·  "];
-	self.infoHeight.constant = info.count ? 34 : 0;
+	self.infoHeight.constant = self.previewing || info.count ? 34 : 0;
 	self.infoLabel.hidden = info.count == 0;
+	if (switched) {
+		[self showFirstSearchMatch];
+	}
 }
 
 - (void) copySharedLink:(id)sender
@@ -341,6 +444,9 @@
 - (void) textDidChange:(NSNotification *)notification
 {
 	if (!self.updating) {
+		if (self.searchText.length) {
+			[self highlightMatchesIn:self.textView];
+		}
 		[self.store editNote:self.note text:self.textView.string];
 	}
 }

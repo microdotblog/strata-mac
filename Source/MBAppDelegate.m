@@ -162,13 +162,14 @@
 	[file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
 	[file addItemWithTitle:@"Save" action:@selector(saveNotes:) keyEquivalent:@"s"].target = self;
 	[file addItem:NSMenuItem.separatorItem];
-	[file addItemWithTitle:@"Export Note…" action:@selector(exportNote:) keyEquivalent:@""].target = self;
-	[file addItemWithTitle:@"Export Notebook…" action:@selector(exportNotebook:) keyEquivalent:@""].target = self;
+	NSMenu* exportMenu = [[NSMenu alloc] initWithTitle:@"Export"];
+	[file addItemWithTitle:exportMenu.title action:NULL keyEquivalent:@""].submenu = exportMenu;
+	[exportMenu addItemWithTitle:@"Notebook…" action:@selector(exportNotebook:) keyEquivalent:@""].target = self;
+	[exportMenu addItemWithTitle:@"Note…" action:@selector(exportNote:) keyEquivalent:@""].target = self;
 	[file addItem:NSMenuItem.separatorItem];
-	[file addItemWithTitle:@"Show Notes Folder" action:@selector(showNotesFolder:) keyEquivalent:@""].target = self;
 	[file addItemWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"R"].target = self;
 	// AppKit matches the Mac Delete key to the backspace menu equivalent.
-	NSMenuItem* deleteNote = [file addItemWithTitle:@"Delete Note…" action:@selector(deleteNote:) keyEquivalent:@"\b"];
+	NSMenuItem* deleteNote = [file addItemWithTitle:@"Delete Note" action:@selector(deleteNote:) keyEquivalent:@"\b"];
 	deleteNote.target = self;
 	deleteNote.keyEquivalentModifierMask = NSEventModifierFlagCommand;
 
@@ -188,6 +189,8 @@
 	[edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
 	[edit addItem:NSMenuItem.separatorItem];
 	[edit addItemWithTitle:@"Search Notes" action:@selector(focusSearch:) keyEquivalent:@"f"].target = self;
+	[edit addItemWithTitle:@"Find Next" action:@selector(findNextMatch:) keyEquivalent:@"g"].target = self;
+	[edit addItemWithTitle:@"Find Previous" action:@selector(findPreviousMatch:) keyEquivalent:@"G"].target = self;
 
 	[self addMenu:@"Notebooks"];
 	self.noteMenu = [self addMenu:@"Note"];
@@ -216,6 +219,10 @@
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
 {
+	if (item.action == @selector(findNextMatch:) || item.action == @selector(findPreviousMatch:)) {
+		MBEditorController* editor = self.activeEditor;
+		return editor.hasSearchMatches && !editor.view.window.attachedSheet;
+	}
 	if (item.action == @selector(openFiles:)) {
 		return !self.main.window.attachedSheet;
 	}
@@ -397,17 +404,22 @@
 	[self.main focusSearch:sender];
 }
 
+- (void) findNextMatch:(id)sender
+{
+	[self.activeEditor findMatchBackwards:NO];
+}
+
+- (void) findPreviousMatch:(id)sender
+{
+	[self.activeEditor findMatchBackwards:YES];
+}
+
 - (void) saveNotes:(id)sender
 {
 	if (![self.main.store flush]) {
 		[NSApp presentError:self.main.store.saveError];
 	}
 	[self.main.sync pushChanges];
-}
-
-- (void) showNotesFolder:(id)sender
-{
-	[[NSWorkspace sharedWorkspace] openURL:self.main.store.folder.url];
 }
 
 - (void) refresh:(id)sender

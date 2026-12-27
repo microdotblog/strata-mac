@@ -33,7 +33,6 @@
 @property (strong) NSLayoutConstraint* notebookWidth;
 @property (strong) NSNumber* selectedNotebookID;
 @property (strong) MBSettingsController* settings;
-@property (strong) NSTextField* statusLabel;
 @property (strong) NSProgressIndicator* spinner;
 @property (strong) NSMutableDictionary* windows;
 @property (strong) NSArray* currentNotes;
@@ -162,8 +161,8 @@
 {
 	NSSplitViewController* split = (id)self.window.contentViewController;
 	CGFloat width = split.splitView.arrangedSubviews.firstObject.frame.size.width;
-	// Leave room for the window controls so AppKit doesn't move the picker into overflow.
-	self.notebookWidth.constant = MAX(86, MIN(240, width - 118));
+	// Leave room for the window controls, the spinner and the sidebar margins.
+	self.notebookWidth.constant = MAX(74, width - 140);
 }
 
 - (void) setupList:(NSView *)sidebar
@@ -194,30 +193,13 @@
 	scroll.documentView = _tableView;
 	[_tableView sizeLastColumnToFit];
 
-	self.statusLabel = [NSTextField labelWithString:@""];
-	self.statusLabel.font = [NSFont systemFontOfSize:11];
-	self.statusLabel.textColor = NSColor.secondaryLabelColor;
-	self.statusLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-	self.spinner = [[NSProgressIndicator alloc] init];
-	self.spinner.controlSize = NSControlSizeSmall;
-	self.spinner.style = NSProgressIndicatorStyleSpinning;
-	self.spinner.displayedWhenStopped = NO;
-
-	for (NSView* view in @[scroll, self.statusLabel, self.spinner]) {
-		view.translatesAutoresizingMaskIntoConstraints = NO;
-		[sidebar addSubview:view];
-	}
+	scroll.translatesAutoresizingMaskIntoConstraints = NO;
+	[sidebar addSubview:scroll];
 	[NSLayoutConstraint activateConstraints:@[
 		[scroll.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor],
 		[scroll.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor],
 		[scroll.topAnchor constraintEqualToAnchor:sidebar.safeAreaLayoutGuide.topAnchor constant:8],
-		[scroll.bottomAnchor constraintEqualToAnchor:self.statusLabel.topAnchor constant:-9],
-		[self.statusLabel.bottomAnchor constraintEqualToAnchor:sidebar.bottomAnchor constant:-11],
-		[self.statusLabel.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor constant:14],
-		[self.statusLabel.trailingAnchor constraintEqualToAnchor:self.spinner.leadingAnchor constant:-6],
-		[self.spinner.trailingAnchor constraintEqualToAnchor:sidebar.trailingAnchor constant:-12],
-		[self.spinner.centerYAnchor constraintEqualToAnchor:self.statusLabel.centerYAnchor],
-		[self.spinner.widthAnchor constraintEqualToConstant:16], [self.spinner.heightAnchor constraintEqualToConstant:16]
+		[scroll.bottomAnchor constraintEqualToAnchor:sidebar.bottomAnchor]
 	]];
 }
 
@@ -263,9 +245,28 @@
 		[self.notebookButton setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
 		self.notebookWidth = [self.notebookButton.widthAnchor constraintEqualToConstant:150];
 		[self resizeNotebookButton:nil];
-		self.notebookWidth.active = YES;
+		self.spinner = [[NSProgressIndicator alloc] init];
+		self.spinner.controlSize = NSControlSizeSmall;
+		self.spinner.style = NSProgressIndicatorStyleSpinning;
+		self.spinner.displayedWhenStopped = NO;
+		NSView* controls = [[NSView alloc] init];
+		self.notebookButton.translatesAutoresizingMaskIntoConstraints = NO;
+		self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+		[controls addSubview:self.notebookButton];
+		[controls addSubview:self.spinner];
+		[NSLayoutConstraint activateConstraints:@[
+			self.notebookWidth,
+			[self.notebookButton.leadingAnchor constraintEqualToAnchor:controls.leadingAnchor],
+			[self.notebookButton.topAnchor constraintEqualToAnchor:controls.topAnchor],
+			[self.notebookButton.bottomAnchor constraintEqualToAnchor:controls.bottomAnchor],
+			[self.spinner.leadingAnchor constraintEqualToAnchor:self.notebookButton.trailingAnchor constant:12],
+			[self.spinner.trailingAnchor constraintEqualToAnchor:controls.trailingAnchor],
+			[self.spinner.centerYAnchor constraintEqualToAnchor:controls.centerYAnchor],
+			[self.spinner.widthAnchor constraintEqualToConstant:16],
+			[self.spinner.heightAnchor constraintEqualToConstant:16]
+		]];
 		[self updateNotebooks];
-		item.view = self.notebookButton;
+		item.view = controls;
 	}
 	else if ([identifier isEqual:@"Account"] && !self.store.username.length) {
 		item.label = @"Sign in to Micro.blog";
@@ -307,27 +308,15 @@
 
 - (void) updateStatus
 {
-	NSString* status = self.store.username.length ? [@"@" stringByAppendingString:self.store.username] : @"On My Mac";
-	if (self.selectedNotebookID.longLongValue < 0 && self.sync) {
-		status = self.sync.canCreateNotebook ? @"Waiting to sync notebook" : @"On My Mac · Plan doesn’t include new notebooks";
-	}
 	if (self.sync.busy || self.sync.savingDraft) {
+		self.spinner.toolTip = self.sync.savingDraft ? @"Saving draft…" : @"Syncing…";
+		[self.spinner setAccessibilityLabel:self.spinner.toolTip];
 		[self.spinner startAnimation:nil];
-		status = self.sync.savingDraft ? @"Saving draft…" : @"Syncing…";
 	}
 	else {
 		[self.spinner stopAnimation:nil];
+		self.spinner.toolTip = nil;
 	}
-	NSError* error = self.store.saveError ?: self.sync.error;
-	if (error) {
-		status = self.store.saveError ? @"Unable to save" : @"Sync paused";
-		status = [status stringByAppendingFormat:@" · %@", error.localizedDescription];
-	}
-	else if (!self.sync.busy && self.sync.warning) {
-		status = self.sync.warning;
-	}
-	self.statusLabel.stringValue = [NSString stringWithFormat:@"%lu %@  ·  %@", (unsigned long)self.currentNotes.count, self.currentNotes.count == 1 ? @"note" : @"notes", status];
-	self.statusLabel.toolTip = self.statusLabel.stringValue;
 	[self.settings updateStatus];
 }
 
@@ -426,6 +415,11 @@
 	}
 	self.isUpdatingNotesList = NO;
 	self.editor.note = row == NSNotFound ? nil : selected;
+	self.editor.searchText = search;
+	for (NSWindowController* window in self.windows.allValues) {
+		MBEditorController* editor = (id)window.contentViewController;
+		editor.searchText = search.length && [results containsObject:editor.note] ? search : nil;
+	}
 	[self updateStatus];
 }
 
@@ -565,18 +559,21 @@
 	move.submenu = [[NSMenu alloc] initWithTitle:move.title];
 	[self updateMoveMenu:menu];
 	[menu addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
-	[menu addItemWithTitle:@"Markdown Preview" action:@selector(togglePreview:) keyEquivalent:@"P"];
+	[menu addItemWithTitle:@"Preview" action:@selector(togglePreview:) keyEquivalent:@"P"];
 	[menu addItem:NSMenuItem.separatorItem];
 	[menu addItemWithTitle:@"New Post…" action:@selector(startNewPost:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"square.and.pencil" accessibilityDescription:nil];
 	[menu addItemWithTitle:@"Save as Draft Post" action:@selector(saveDraftPost:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"doc.badge.plus" accessibilityDescription:nil];
+	[menu addItem:NSMenuItem.separatorItem];
 	[menu addItemWithTitle:@"Share…" action:@selector(changeSharing:) keyEquivalent:@""];
 	NSURL* browser = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:[NSURL URLWithString:@"https://micro.blog/"]];
 	NSString* name = browser.lastPathComponent.stringByDeletingPathExtension;
 	NSString* open = name.length ? [@"Open in " stringByAppendingString:name] : @"Open in Browser";
 	[menu addItemWithTitle:open action:@selector(openInBrowser:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"safari" accessibilityDescription:nil];
 	[menu addItemWithTitle:@"Copy Link" action:@selector(copyLink:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"link" accessibilityDescription:nil];
-	[menu addItem:NSMenuItem.separatorItem];
-	[menu addItemWithTitle:@"Delete Note…" action:@selector(deleteNote:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"trash" accessibilityDescription:nil];
+	if (menu == self.tableView.menu) {
+		[menu addItem:NSMenuItem.separatorItem];
+		[menu addItemWithTitle:@"Delete Note" action:@selector(deleteNote:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"trash" accessibilityDescription:nil];
+	}
 	for (NSMenuItem* item in menu.itemArray) {
 		if (!item.isSeparatorItem) {
 			item.target = self;
@@ -907,6 +904,7 @@
 	NSWindowController* controller = self.windows[note.localID];
 	if (!controller) {
 		MBEditorController* editor = [[MBEditorController alloc] initWithStore:self.store];
+		editor.searchText = self.editor.searchText;
 		editor.note = note;
 		NSWindow* window = [NSWindow windowWithContentViewController:editor];
 		[window setContentSize:NSMakeSize(550, 510)];
@@ -921,7 +919,9 @@
 		self.windows[note.localID] = controller;
 	}
 	[controller showWindow:nil];
-	[(MBEditorController *)controller.contentViewController focusContent];
+	MBEditorController* editor = (id)controller.contentViewController;
+	[editor focusContent];
+	[editor showFirstSearchMatch];
 }
 
 - (void) deleteNote:(id)sender

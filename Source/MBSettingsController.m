@@ -8,6 +8,8 @@
 static NSString* const GeneralPane = @"General";
 static NSString* const NotebooksPane = @"Notebooks";
 static NSString* const SecretKeyPane = @"Secret Key";
+static const CGFloat SecretKeyEditorHeight = 348;
+static const CGFloat SecretKeyPreviewHeight = 276;
 
 @interface MBSettingsController () <NSToolbarDelegate, NSWindowDelegate, NSTextFieldDelegate>
 @property (weak) MBNotesController* main;
@@ -142,7 +144,7 @@ static NSString* const SecretKeyPane = @"Secret Key";
 - (void) displayPane:(NSView *)pane
 {
 	NSWindow* window = self.window;
-	CGFloat height = pane == self.keyPane && !self.keyPreview.hidden ? 200 : 272;
+	CGFloat height = self.keyPreview.hidden ? SecretKeyEditorHeight : SecretKeyPreviewHeight;
 	CGFloat delta = (pane == self.keyPane ? height : pane.frame.size.height) - window.contentView.frame.size.height;
 	BOOL switchingPanes = window.contentView != pane;
 	if (switchingPanes) {
@@ -215,7 +217,8 @@ static NSString* const SecretKeyPane = @"Secret Key";
 	[grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
 	[grid columnAtIndex:1].width = 232;
 	NSButton* reset = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(resetEditorPreferences:)];
-	for (NSView* view in @[title, grid, reset]) {
+	NSButton* folder = [NSButton buttonWithTitle:@"Show Notes Folder" target:self action:@selector(showNotesFolder:)];
+	for (NSView* view in @[title, grid, folder, reset]) {
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 		[self.generalPane addSubview:view];
 	}
@@ -224,9 +227,16 @@ static NSString* const SecretKeyPane = @"Secret Key";
 		[title.topAnchor constraintEqualToAnchor:self.generalPane.topAnchor constant:16],
 		[grid.centerXAnchor constraintEqualToAnchor:self.generalPane.centerXAnchor],
 		[grid.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:18],
+		[folder.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[folder.centerYAnchor constraintEqualToAnchor:reset.centerYAnchor],
 		[reset.trailingAnchor constraintEqualToAnchor:self.generalPane.trailingAnchor constant:-20],
 		[reset.bottomAnchor constraintEqualToAnchor:self.generalPane.bottomAnchor constant:-18]
 	]];
+}
+
+- (void) showNotesFolder:(id)sender
+{
+	[NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[self.main.store.folder.url]];
 }
 
 - (void) displayPreferences:(MBEditorPreferences *)preferences
@@ -256,12 +266,13 @@ static NSString* const SecretKeyPane = @"Secret Key";
 
 - (void) setupSecretKey
 {
-	self.keyPane = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 490, 272)];
+	self.keyPane = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 490, SecretKeyEditorHeight)];
 	NSTextField* title = [NSTextField labelWithString:@"Secret Key"];
 	title.font = [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold];
 	self.keyAccount = [NSTextField labelWithString:@""];
 	self.keyAccount.textColor = NSColor.secondaryLabelColor;
 	self.keyAccount.lineBreakMode = NSLineBreakByTruncatingTail;
+	NSTextField* explanation = [NSTextField wrappingLabelWithString:@"Notes in Strata and Micro.blog are encrypted. To sync notes across devices, you will need to save a secret key so the notes can be decrypted later. If you lose your key, you will lose access to your notes too."];
 	self.keyDetail = [NSTextField wrappingLabelWithString:@""];
 	self.keyPreview = [NSTextField labelWithString:@""];
 	self.keyPreview.font = [NSFont monospacedSystemFontOfSize:15 weight:NSFontWeightRegular];
@@ -278,9 +289,10 @@ static NSString* const SecretKeyPane = @"Secret Key";
 	self.keyStatus.font = [NSFont systemFontOfSize:12];
 	self.keyStatus.maximumNumberOfLines = 2;
 	self.findKeyButton = [MBNotesKeyPanel findKeyButton];
+	self.findKeyButton.title = @"Note Settings on Micro.blog";
 	self.saveKeyButton = [NSButton buttonWithTitle:@"Save & Sync" target:self action:@selector(saveKey:)];
 	NSView* pane = self.keyPane;
-	for (NSView* view in @[title, self.keyAccount, self.keyDetail, self.keyPreview, self.editKeyButton,
+	for (NSView* view in @[title, self.keyAccount, explanation, self.keyDetail, self.keyPreview, self.editKeyButton,
 		self.keyField, self.keyStatus, self.findKeyButton, self.cancelKeyButton, self.saveKeyButton]) {
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 		[pane addSubview:view];
@@ -291,7 +303,10 @@ static NSString* const SecretKeyPane = @"Secret Key";
 		[self.keyAccount.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor constant:-20],
 		[self.keyAccount.leadingAnchor constraintGreaterThanOrEqualToAnchor:title.trailingAnchor constant:12],
 		[self.keyAccount.firstBaselineAnchor constraintEqualToAnchor:title.firstBaselineAnchor],
-		[self.keyDetail.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
+		[explanation.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12],
+		[explanation.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[explanation.trailingAnchor constraintEqualToAnchor:self.keyAccount.trailingAnchor],
+		[self.keyDetail.topAnchor constraintEqualToAnchor:explanation.bottomAnchor constant:12],
 		[self.keyDetail.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
 		[self.keyDetail.trailingAnchor constraintEqualToAnchor:self.keyAccount.trailingAnchor],
 		[self.keyField.topAnchor constraintEqualToAnchor:self.keyDetail.bottomAnchor constant:12],
@@ -520,7 +535,10 @@ static NSString* const SecretKeyPane = @"Secret Key";
 	}
 	self.retryButton.hidden = !sync.error && !sync.warning;
 	NSString* status = @"";
-	if (sync.error) {
+	if (store.saveError) {
+		status = [@"Unable to save · " stringByAppendingString:store.saveError.localizedDescription];
+	}
+	else if (sync.error) {
 		status = sync.error.localizedDescription;
 	}
 	else if (sync.busy) {
