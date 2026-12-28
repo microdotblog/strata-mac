@@ -23,9 +23,9 @@
 			<pubDate>Sun, 28 Dec 2026 09:00:00 -0500</pubDate>
 			<enclosure url="https://s3.amazonaws.com/micro.blog/mac/Strata_1.0.zip"
 				sparkle:shortVersionString="1.0"
-				sparkle:version="3"
-				sparkle:edSignature="LGdcnmcVgE2X8a1QtH+JWK7f5AjHSy7k6Vrx7gEi8KeNcl2HJQV603/kuHBwBYl1Vj4XasFuUMIldwKANGFxDg=="
-				length="1657742"
+				sparkle:version="4"
+				sparkle:edSignature="Ej5IBuArKbX5pph0J/pvB5VR6hoJE0PdsdnUSCg5BLWimrM2CrM90NsKcS0s2tJYSPn41sLDmiuCUH4WBi73AA=="
+				length="1660016"
 				type="application/octet-stream" />
 			<sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
 		</item>
