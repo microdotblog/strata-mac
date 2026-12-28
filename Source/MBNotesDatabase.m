@@ -38,15 +38,34 @@
 			[self executeUpdate:@"ALTER TABLE notes ADD COLUMN draft_edit_url TEXT"]) &&
 		([self columnExists:@"draft_url" inTableWithName:@"notes"] ||
 			[self executeUpdate:@"ALTER TABLE notes ADD COLUMN draft_url TEXT"]) &&
-		([self columnExists:@"filename" inTableWithName:@"notes"] ||
-			[self executeUpdate:@"ALTER TABLE notes ADD COLUMN filename TEXT"]) &&
-		([self columnExists:@"file_id" inTableWithName:@"notes"] ||
-			[self executeUpdate:@"ALTER TABLE notes ADD COLUMN file_id INTEGER"]) &&
-		([self columnExists:@"generated_stem" inTableWithName:@"notes"] ||
-			[self executeUpdate:@"ALTER TABLE notes ADD COLUMN generated_stem TEXT"]) &&
+		[self migrateFilenames] &&
 		[self executeUpdate:@"CREATE INDEX IF NOT EXISTS updated_at_index ON notes (username, updated_at DESC)"] &&
 		[self executeUpdate:@"CREATE TABLE IF NOT EXISTS notebooks (username TEXT PRIMARY KEY, data BLOB)"] &&
 		[self executeUpdate:@"CREATE TABLE IF NOT EXISTS editor_sessions (username TEXT PRIMARY KEY, data BLOB)"];
+}
+
+- (BOOL) migrateFilenames
+{
+	if ([self columnExists:@"generated_stem" inTableWithName:@"notes"]) {
+		return YES;
+	}
+	// Build 2 wrote <local_id>.md. Reserve names for all accounts before
+	// scanning, even if a write was interrupted before recording its digest.
+	if (![self beginTransaction]) {
+		return NO;
+	}
+	if ((![self columnExists:@"filename" inTableWithName:@"notes"] &&
+			![self executeUpdate:@"ALTER TABLE notes ADD COLUMN filename TEXT"]) ||
+		(![self columnExists:@"file_id" inTableWithName:@"notes"] &&
+			![self executeUpdate:@"ALTER TABLE notes ADD COLUMN file_id INTEGER"]) ||
+		![self executeUpdate:@"ALTER TABLE notes ADD COLUMN generated_stem TEXT"] ||
+		![self executeUpdate:@"UPDATE notes SET filename = local_id || '.md', "
+			"generated_stem = CASE WHEN local_id GLOB '????????-????-????-????-????????????' THEN '' END "
+			"WHERE filename IS NULL"] || ![self commit]) {
+		[self rollback];
+		return NO;
+	}
+	return YES;
 }
 
 - (void) saveEditorSession:(NSDictionary *)session username:(NSString *)username

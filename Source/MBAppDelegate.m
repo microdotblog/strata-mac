@@ -1,5 +1,6 @@
 #import "MBAppDelegate.h"
 #import "MBNotesController.h"
+#import "MBLogsController.h"
 #import "MBSignIn.h"
 #import "MBNotesKeyPanel.h"
 #import "MBNoteExport.h"
@@ -10,6 +11,7 @@
 
 @interface MBAppDelegate () <ASWebAuthenticationPresentationContextProviding, NSOpenSavePanelDelegate, NSMenuDelegate>
 @property (strong) MBNotesController* main;
+@property (strong) MBLogsController* logs;
 @property (strong) SPUStandardUpdaterController* updaterController;
 @property (strong) NSMenu* noteMenu;
 @property (strong) NSMenuItem* duplicateNoteItem;
@@ -62,6 +64,7 @@
 		return;
 	}
 	self.main = [[MBNotesController alloc] initWithStore:store];
+	self.logs.log = store.log;
 	self.duplicateNoteItem.target = self.main;
 	[self.main configureNoteMenu:self.noteMenu];
 	[NSApp.mainMenu itemWithTitle:@"View"].submenu = self.main.viewMenu;
@@ -181,11 +184,11 @@
 	[exportMenu addItemWithTitle:@"Note…" action:@selector(exportNote:) keyEquivalent:@""].target = self;
 	[file addItem:NSMenuItem.separatorItem];
 	[file addItemWithTitle:@"Refresh" action:@selector(refresh:) keyEquivalent:@"R"].target = self;
+	self.duplicateNoteItem = [file addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
 	// AppKit matches the Mac Delete key to the backspace menu equivalent.
 	NSMenuItem* deleteNote = [file addItemWithTitle:@"Delete Note" action:@selector(deleteNote:) keyEquivalent:@"\b"];
 	deleteNote.target = self;
 	deleteNote.keyEquivalentModifierMask = NSEventModifierFlagCommand;
-	self.duplicateNoteItem = [file addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
 
 	[file addItem:NSMenuItem.separatorItem];
 	self.signInItem = [file addItemWithTitle:@"Sign in to Micro.blog…" action:@selector(signIn:) keyEquivalent:@""];
@@ -219,6 +222,7 @@
 	[window addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
 	[window addItem:NSMenuItem.separatorItem];
 	[window addItemWithTitle:@"Notes" action:@selector(showMain:) keyEquivalent:@"O"].target = self;
+	[window addItemWithTitle:@"Logs" action:@selector(showLogs:) keyEquivalent:@"L"].target = self;
 	NSApp.windowsMenu = window;
 }
 
@@ -254,7 +258,7 @@
 		return (self.client || self.pendingClient) && !self.signingIn && !self.main.window.attachedSheet;
 	}
 	if (item.action == @selector(refresh:)) {
-		return self.client != nil && !self.signingIn;
+		return self.main != nil && !self.signingIn;
 	}
 	if (item.action == @selector(signIn:)) {
 		return !self.signingIn && !self.main.window.attachedSheet;
@@ -265,6 +269,15 @@
 - (void) showMain:(id)sender
 {
 	[self.main showWindow:nil];
+}
+
+- (void) showLogs:(id)sender
+{
+	if (!self.logs) {
+		self.logs = [MBLogsController new];
+		self.logs.log = self.main.store.log;
+	}
+	[self.logs showWindow:sender];
 }
 
 - (void) showSettings:(id)sender
@@ -444,6 +457,10 @@
 
 - (void) refresh:(id)sender
 {
+	if (!self.main.sync) {
+		[self.main.store scanForExternalEdits];
+		return;
+	}
 	[self.client checkDictationAccess:nil];
 	[self.main.sync refresh];
 }
@@ -489,6 +506,7 @@
 				self.signingIn = NO;
 				[self.main showWindow:nil];
 				if (error) {
+					[self.main.store.log recordError:error operation:@"Signing in"];
 					[self message:@"Couldn’t Sign In" detail:error.localizedDescription];
 				}
 				else if (self.client && ![self.client.username isEqual:credentials[@"username"]]) {
@@ -540,6 +558,7 @@
 	}
 	MBClient* client = [account clientWithSecretKey:cleaned];
 	if (![client saveCredentials]) {
+		[self.main.store.log record:@"Error — Couldn’t save credentials to the Keychain"];
 		return [MBClient errorWithMessage:@"Couldn’t save your key to the Keychain. Your notes remain on this Mac."];
 	}
 	BOOL restore = !self.main.store.username.length && !self.main.store.notes.count;
@@ -629,6 +648,7 @@
 			return;
 		}
 		[self.main.sync stop];
+		[self.main.store.log record:@"Signed out"];
 		[self.main closeEditors];
 		[self.main close];
 		self.client = nil;

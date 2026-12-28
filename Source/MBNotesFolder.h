@@ -4,6 +4,7 @@
 @interface MBNotesFolder : NSObject
 
 @property (readonly) NSURL* url;
+@property (readonly) BOOL watching;
 - (instancetype) initWithRoot:(NSURL *)root mappings:(NSArray *)mappings changeHandler:(void (^)(NSSet* names))handler error:(NSError **)error;
 - (NSArray *) filenames;
 - (NSString *) readFile:(NSString *)filename;

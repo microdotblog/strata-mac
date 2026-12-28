@@ -10,6 +10,7 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 	self = [super init];
 	if (self) {
 		_fontSize = 15;
+		_editorWidth = 840;
 	}
 	return self;
 }
@@ -24,19 +25,28 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 		preferences.fontSize = size;
 	}
 	preferences.lineSpacing = [values[@"spacing"] integerValue];
-	preferences.editorWidth = [values[@"width"] integerValue];
+	// A missing value or the former Full Width setting (0) uses Wide.
+	NSInteger width = [values[@"width"] integerValue];
+	if (width > 0) {
+		preferences.editorWidth = width;
+	}
 	return preferences;
 }
 
 - (NSFont *) font
 {
-	if (self.fontFamily.length) {
-		NSFont* font = [NSFontManager.sharedFontManager fontWithFamily:self.fontFamily traits:0 weight:5 size:self.fontSize];
+	return [MBEditorPreferences fontForFamily:self.fontFamily size:self.fontSize];
+}
+
++ (NSFont *) fontForFamily:(NSString *)family size:(CGFloat)size
+{
+	if (family.length) {
+		NSFont* font = [NSFontManager.sharedFontManager fontWithFamily:family traits:0 weight:5 size:size];
 		if (font) {
 			return font;
 		}
 	}
-	return [NSFont systemFontOfSize:self.fontSize];
+	return [NSFont systemFontOfSize:size];
 }
 
 - (void) save

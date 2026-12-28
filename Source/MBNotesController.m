@@ -426,10 +426,17 @@
 	}
 }
 
+static NSComparisonResult CompareNotes(MBNote* a, MBNote* b)
+{
+	if (a.isPinned != b.isPinned) {
+		return a.isPinned ? NSOrderedAscending : NSOrderedDescending;
+	}
+	return [b.updatedAt compare:a.updatedAt];
+}
+
 - (void) updateNotesList
 {
 	[self updateNotebooks];
-	MBNote* selected = self.editor.note;
 	NSString* search = self.searchItem.searchField.stringValue;
 	NSNumber* defaultID = self.store.defaultNotebookID;
 	NSMutableArray* results = [NSMutableArray array];
@@ -440,11 +447,15 @@
 			[results addObject:note];
 		}
 	}
+	[self sortAndDisplayNotes:results];
+}
+
+- (void) sortAndDisplayNotes:(NSMutableArray *)results
+{
+	MBNote* selected = self.editor.note;
+	NSString* search = self.searchItem.searchField.stringValue;
 	[results sortUsingComparator:^NSComparisonResult(MBNote* a, MBNote* b) {
-		if (a.isPinned != b.isPinned) {
-			return a.isPinned ? NSOrderedAscending : NSOrderedDescending;
-		}
-		return [b.updatedAt compare:a.updatedAt];
+		return CompareNotes(a, b);
 	}];
 	NSUInteger row = [results indexOfObjectIdenticalTo:selected];
 	if (row == NSNotFound && results.count && !search.length && (selected || !self.currentNotes.count)) {
@@ -497,6 +508,17 @@
 		controller.window.title = note.title;
 		NSUInteger row = [self.currentNotes indexOfObjectIdenticalTo:note];
 		if (row != NSNotFound) {
+			// Only resort when the edited row actually moves. Avoid reloading on every keystroke.
+			if ((row > 0 && CompareNotes(note, self.currentNotes[row - 1]) == NSOrderedAscending) ||
+				(row + 1 < self.currentNotes.count && CompareNotes(note, self.currentNotes[row + 1]) == NSOrderedDescending)) {
+				BOOL selected = self.editor.note == note;
+				// Keep the editor attached even if this keystroke erased the search match.
+				[self sortAndDisplayNotes:[self.currentNotes mutableCopy]];
+				if (selected && self.tableView.selectedRow >= 0) {
+					[self.tableView scrollRowToVisible:self.tableView.selectedRow];
+				}
+				return;
+			}
 			MBNoteCell* cell = [self.tableView viewAtColumn:0 row:row makeIfNecessary:NO];
 			[cell setupWithNote:note];
 			return;
@@ -602,13 +624,12 @@
 	}
 	[menu removeAllItems];
 	[menu addItemWithTitle:@"Pin to Top" action:@selector(togglePin:) keyEquivalent:@""];
-	[menu addItemWithTitle:@"View Versions…" action:@selector(viewVersions:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"clock.arrow.circlepath" accessibilityDescription:nil];
+	[menu addItemWithTitle:@"Versions…" action:@selector(viewVersions:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"clock.arrow.circlepath" accessibilityDescription:nil];
 	NSMenuItem* move = [menu addItemWithTitle:@"Move to Notebook" action:NULL keyEquivalent:@""];
 	move.image = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
 	move.submenu = [[NSMenu alloc] initWithTitle:move.title];
 	[self updateMoveMenu:menu];
 	if (menu == self.tableView.menu) {
-		[menu addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
 		[menu addItemWithTitle:@"Preview" action:@selector(togglePreview:) keyEquivalent:@"P"];
 	}
 	[menu addItem:NSMenuItem.separatorItem];
@@ -623,6 +644,7 @@
 	[menu addItemWithTitle:@"Copy Link" action:@selector(copyLink:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"link" accessibilityDescription:nil];
 	if (menu == self.tableView.menu) {
 		[menu addItem:NSMenuItem.separatorItem];
+		[menu addItemWithTitle:@"Duplicate Note" action:@selector(duplicateNote:) keyEquivalent:@"d"];
 		[menu addItemWithTitle:@"Delete Note" action:@selector(deleteNote:) keyEquivalent:@""].image = [NSImage imageWithSystemSymbolName:@"trash" accessibilityDescription:nil];
 	}
 	for (NSMenuItem* item in menu.itemArray) {
@@ -972,6 +994,7 @@
 	}
 	NSAlert* alert = [[NSAlert alloc] init];
 	alert.messageText = @"Error Creating Audio Note";
+	[self.store.log recordError:error operation:@"Creating an audio note"];
 	alert.informativeText = error.localizedDescription;
 	[alert addButtonWithTitle:@"OK"];
 	if (text.length) {

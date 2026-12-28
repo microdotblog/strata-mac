@@ -3,6 +3,7 @@
 #import "MBNotebook.h"
 #import "MBNotesFolder.h"
 #import "MBNoteImport.h"
+#import "MBSyncLog.h"
 
 extern NSNotificationName const MBNotesChanged;
 extern NSNotificationName const MBNotesEdited;
@@ -15,6 +16,7 @@ extern NSNotificationName const MBNotesSaveFailed;
 @property (readonly) NSArray* notebooks;
 @property (readonly) NSNumber* defaultNotebookID;
 @property (readonly) MBNotesFolder* folder;
+@property (readonly) MBSyncLog* log;
 @property (readonly) NSError* saveError;
 
 - (instancetype) initWithRoot:(NSURL *)root username:(NSString *)username error:(NSError **)error;
@@ -33,6 +35,7 @@ extern NSNotificationName const MBNotesSaveFailed;
 - (void) saveEditorSession:(NSDictionary *)session;
 - (NSDictionary *) editorSession;
 - (void) importFiles:(NSSet *)names;
+- (void) scanForExternalEdits;
 - (NSArray *) initialDownloadIDsForNotebooks:(NSArray *)notebooks;
 - (BOOL) showInitialPage:(NSArray *)notes notebooks:(NSArray *)notebooks;
 - (void) discardInitialPage;

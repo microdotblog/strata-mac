@@ -20,12 +20,15 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	self = [super init];
 	if (self) {
 		_username = [username copy] ?: @"";
+		_log = [[MBSyncLog alloc] initWithRoot:root];
 		_database = [[MBNotesDatabase alloc] initWithRoot:root error:error];
 		if (!_database) {
+			[_log recordError:error ? *error : nil operation:@"Opening the notes database"];
 			return nil;
 		}
 		_records = [[_database notesForUser:_username] mutableCopy];
 		if (!_records) {
+			[_log recordError:_database.lastError operation:@"Loading local notes"];
 			if (error) {
 				*error = _database.lastError;
 			}
@@ -36,16 +39,26 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		__weak typeof(self) weak_self = self;
 		NSArray* mappings = [_database fileMappings];
 		if (!mappings) {
+			[_log recordError:_database.lastError operation:@"Loading Markdown filenames"];
 			if (error) {
 				*error = _database.lastError;
 			}
 			return nil;
 		}
 		_folder = [[MBNotesFolder alloc] initWithRoot:root mappings:mappings changeHandler:^(NSSet* names) {
-			[weak_self importFiles:names];
+			if (names) {
+				[weak_self importFiles:names];
+			}
+			else {
+				[weak_self scanForExternalEdits];
+			}
 		} error:error];
 		if (!_folder) {
+			[_log recordError:error ? *error : nil operation:@"Opening the Notes folder"];
 			return nil;
+		}
+		if (!_folder.watching) {
+			[_log record:@"Error — File monitoring unavailable. Checking for edits on refresh."];
 		}
 		[self reconcileFiles];
 	}
@@ -138,6 +151,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 {
 	if (!_saveError) {
 		_saveError = error ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
+		[self.log recordError:_saveError operation:@"Saving local notes"];
 		[[NSNotificationCenter defaultCenter] postNotificationName:MBNotesSaveFailed object:self];
 	}
 }
@@ -357,6 +371,11 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	[self flush];
 }
 
+- (void) scanForExternalEdits
+{
+	[self importFiles:[NSSet setWithArray:self.folder.filenames]];
+}
+
 - (void) importFiles:(NSSet *)names
 {
 	NSDictionary* by_id = [NSDictionary dictionaryWithObjects:self.records forKeys:[self.records valueForKey:@"localID"]];
@@ -393,11 +412,13 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 		}
 		if (existing && ![note.fileDigest isEqual:[MBNote digestForText:note.text]]) {
 			// SQLite has a newer edit too. writeNote: keeps a conflict copy.
+			[self.log record:@"Concurrent Markdown edit detected. Keeping a conflict copy."];
 			[self.pendingFiles addObject:note];
 			continue;
 		}
 		note.fileDigest = digest;
 		if (existing) {
+			[self.log record:@"Imported an external Markdown edit"];
 			[self editNote:note text:text];
 		}
 		else {
@@ -498,6 +519,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 			if (note.needsSync && note.noteID && ![note.text isEqual:incoming.text] &&
 				(![note.serverDigest isEqual:incoming.serverDigest] || note.isEncrypted != incoming.isEncrypted || note.isShared != incoming.isShared)) {
 				// Another client changed the same note. Keep the local version as a private copy.
+				[self.log record:@"Sync conflict. Preserving the local edit as a private note."];
 				note.noteID = nil;
 				note.hasPendingMove = NO;
 				note.serverDigest = nil;
@@ -531,6 +553,14 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	}
 
 	self.unsavedInitialNotes = nil;
+	// A remote delete can arrive before the file watcher reports a save.
+	// Resolve the whole directory once so simultaneous renames are respected.
+	for (MBNote* note in self.notes) {
+		if (note.noteID && !note.isDeleted && ![seen containsObject:note.noteID] && ![unreadableIDs containsObject:note.noteID]) {
+			[self scanForExternalEdits];
+			break;
+		}
+	}
 	for (MBNote* note in self.notes) {
 		// A record we couldn't read is still present on the server.
 		if ([unreadableIDs containsObject:note.noteID]) {
@@ -542,6 +572,7 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 				[self forgetNote:note];
 				continue;
 			}
+			[self.log record:@"Remote note deleted. Preserving local changes as a private note."];
 			note.noteID = nil;
 			if (note.hasPendingMove) {
 				note.hasPendingMove = NO;

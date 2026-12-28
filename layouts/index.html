@@ -120,7 +120,13 @@
       width: min(100%, 63.25rem);
       margin-inline: auto;
     }
-    .downloads { text-align: center; padding-bottom: clamp(2.5rem, 5vw, 4rem); }
+    .downloads {
+      position: relative;
+      text-align: center;
+      /* Discount the 148px of shadow below the window in the 2024px-wide screenshot. */
+      margin-top: calc(3rem - min(7.312%, 4.625rem));
+      padding-bottom: 2.5rem;
+    }
     .stores { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }
     .stores .button {
       min-height: 3.875rem;
@@ -134,9 +140,9 @@
     .stores small { display: block; font-size: .6875rem; font-weight: 450; letter-spacing: .01em; margin-bottom: .16rem; }
     .stores .mac small { margin: .16rem 0 0; }
     .stores .icon { font-size: 1.75rem; }
-    .stores .mobile { border-color: #b2b6a8; color: var(--ink); background: transparent; }
+    .stores .mobile { border-color: #b2b6a8; color: var(--ink); background: var(--paper); }
     .stores .mobile:hover { background: #eeeee5; border-color: #888f7d; }
-    .downloads p { margin-top: 1rem; font-size: .9rem; color: var(--muted); text-wrap: balance; }
+    .downloads p { margin-top: .75rem; font-size: .9rem; color: var(--muted); text-wrap: balance; }
     .downloads p a { text-decoration: underline; text-underline-offset: .18em; }
     .features {
       display: grid;
@@ -156,7 +162,6 @@
       .features article { display: grid; grid-template-columns: auto 1fr; column-gap: 1rem; }
       .features .icon { grid-row: span 2; }
       h2 { margin-top: 0; }
-      .showcase { margin-bottom: 1.25rem; }
     }
     @media (max-width: 36rem) {
       .stores { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; max-width: 23rem; margin-inline: auto; }
@@ -177,7 +182,6 @@
     <symbol id="pen" viewBox="0 0 24 24"><path d="m15 4 5 5M5 19l4-1L21 6a2 2 0 0 0-3-3L6 15l-1 4ZM12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/></symbol>
     <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.8 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.7.8-3.4.8s-1.8-.8-3-.8c-1.5 0-2.9.9-3.7 2.2-1.6 2.7-.4 6.7 1.1 8.9.8 1.1 1.7 2.3 2.9 2.2 1.2 0 1.6-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.1c.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.6-1-2.6-3.3ZM15.5 5.8c.6-.8 1.1-1.9 1-3-.9.1-2.1.6-2.8 1.4-.6.7-1.2 1.8-1.1 2.8 1 .1 2.2-.5 2.9-1.2Z"/></symbol>
     <symbol id="android" viewBox="0 0 24 24"><path d="m7 5-2-3m12 3 2-3M4 10h16M4 10a8 8 0 0 1 16 0v7H4zM8 17v4m8-4v4M1 11v5m22-5v5"/><path d="M8 7h.01M16 7h.01" stroke-width="2.6"/></symbol>
-    <symbol id="mac" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="1.5"/><path d="M2 19.5h20"/></symbol>
     <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V2m-4 4 4-4 4 4M8 10H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-3"/></symbol>
     <symbol id="journal" viewBox="0 0 24 24"><path d="M5 19a2.5 2.5 0 0 1 2.5-2.5H20V3H7.5A2.5 2.5 0 0 0 5 5.5V19a2.5 2.5 0 0 0 2.5 2.5H20M18 17v4M10 3v13.5"/></symbol>
   </svg>
@@ -207,7 +211,7 @@
     <section class="wrap downloads" id="download" aria-label="Download Strata">
       <div class="stores">
         <a class="button mac" href="https://s3.amazonaws.com/micro.blog/mac/Strata_1.0.zip">
-          <svg class="icon" aria-hidden="true"><use href="#mac"/></svg>
+          <img class="icon" src="https://strata.micro.blog/uploads/2026/3586b2e3b781d06f8ebee2be.png" width="28" height="28" alt="">
           <span>Download Mac beta<small>macOS 14 or later</small></span>
         </a>
         <a class="button mobile" href="https://apps.apple.com/us/app/strata-for-micro-blog/id6474192080">

@@ -23,6 +23,12 @@ static BOOL IsMarkdown(NSString* filename)
 static void NotesFolderChanged(ConstFSEventStreamRef stream, void* context, size_t count, void* paths, const FSEventStreamEventFlags flags[], const FSEventStreamEventId eventIDs[])
 {
 	void (^handler)(NSArray*) = (__bridge id)context;
+	for (size_t i = 0; i < count; i++) {
+		if (flags[i] & kFSEventStreamEventFlagMustScanSubDirs) {
+			handler(nil);
+			return;
+		}
+	}
 	handler((__bridge NSArray*)paths);
 }
 
@@ -50,6 +56,10 @@ static void NotesFolderChanged(ConstFSEventStreamRef stream, void* context, size
 
 		// Watch the directory so atomic replacements and in-place writes both work.
 		void (^changes)(NSArray*) = ^(NSArray* paths) {
+			if (!paths) {
+				dispatch_async(dispatch_get_main_queue(), ^{ handler(nil); });
+				return;
+			}
 			NSMutableSet* changedNames = [NSMutableSet set];
 			for (NSString* path in paths) {
 				if (![path.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath isEqualToString:folder]) {
@@ -90,6 +100,11 @@ static void NotesFolderChanged(ConstFSEventStreamRef stream, void* context, size
 		FSEventStreamInvalidate(_stream);
 		FSEventStreamRelease(_stream);
 	}
+}
+
+- (BOOL) watching
+{
+	return _stream != NULL;
 }
 
 - (NSArray *) filenames
@@ -264,6 +279,16 @@ static void NotesFolderChanged(ConstFSEventStreamRef stream, void* context, size
 	}
 }
 
+- (NSURL *) conflictURLForNote:(MBNote *)note error:(NSError **)error
+{
+	NSURL* folder = [self.url URLByAppendingPathComponent:@"Conflicts" isDirectory:YES];
+	if (![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:error]) {
+		return nil;
+	}
+	NSString* backup = [NSString stringWithFormat:@"%@-%@.md", note.localID, NSUUID.UUID.UUIDString];
+	return [folder URLByAppendingPathComponent:backup];
+}
+
 - (BOOL) writeNote:(MBNote *)note error:(NSError **)error
 {
 	NSString* name = note.filename;
@@ -285,12 +310,8 @@ static void NotesFolderChanged(ConstFSEventStreamRef stream, void* context, size
 		BOOL changed = ![text isEqual:note.text];
 		if (changed && ![note.fileDigest isEqual:[MBNote digestForText:text]]) {
 			// An external writer beat the file event. Preserve both versions.
-			NSURL* folder = [self.url URLByAppendingPathComponent:@"Conflicts" isDirectory:YES];
-			if (![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:error]) {
-				return NO;
-			}
-			NSString* backup = [NSString stringWithFormat:@"%@-%@.md", note.localID, NSUUID.UUID.UUIDString];
-			if (![NSFileManager.defaultManager copyItemAtURL:old toURL:[folder URLByAppendingPathComponent:backup] error:error]) {
+			NSURL* backup = [self conflictURLForNote:note error:error];
+			if (!backup || ![NSFileManager.defaultManager copyItemAtURL:old toURL:backup error:error]) {
 				return NO;
 			}
 		}
@@ -311,9 +332,19 @@ static void NotesFolderChanged(ConstFSEventStreamRef stream, void* context, size
 
 - (BOOL) removeNote:(MBNote *)note error:(NSError **)error
 {
-	if (note.filename && [self fileIDForName:note.filename] &&
-		![NSFileManager.defaultManager removeItemAtURL:[self.url URLByAppendingPathComponent:note.filename] error:error]) {
-		return NO;
+	if (note.filename && [self fileIDForName:note.filename]) {
+		// An editor can save between the last file event and a remote deletion.
+		NSURL* file = [self.url URLByAppendingPathComponent:note.filename];
+		NSString* text = [self readFile:note.filename];
+		if (!text || (![text isEqual:note.text] && ![note.fileDigest isEqual:[MBNote digestForText:text]])) {
+			NSURL* backup = [self conflictURLForNote:note error:error];
+			if (!backup || ![NSFileManager.defaultManager moveItemAtURL:file toURL:backup error:error]) {
+				return NO;
+			}
+		}
+		else if (![NSFileManager.defaultManager removeItemAtURL:file error:error]) {
+			return NO;
+		}
 	}
 	[self untrackNote:note];
 	note.filename = nil;

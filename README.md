@@ -30,13 +30,16 @@ Choose **File → Duplicate Note** (⌘D) or right-click a note and choose **Dup
 
 Choose **View → Preview** (⇧⌘P) to see the rendered note. Press ⇧⌘P again or click the circled × next to **Preview** to return to the source. You can edit a note in one window and keep its preview open in another. Strata renders Markdown locally and shows remote images as linked descriptions.
 
-In **Strata → Settings… → General**, choose the editor font, size, line spacing, and width. Changes apply immediately to open editors and previews. Narrow, Medium, and Wide center the text at a maximum width of 540, 680, and 840 points respectively. The default settings are the 15-point system font, default spacing, and full width.
+In **Strata → Settings… → General**, choose the editor font, size, line spacing, and width. Changes apply immediately to open editors and previews. Wide, Medium, and Narrow center the text at a maximum width of 840, 680, and 540 points respectively. The default settings are the 15-point system font, default spacing, and Wide.
+
+Click the font name to browse previews or type to search. Click a font or use the arrow keys and press Return to choose it. Select **System Font** at the top of the list to switch back.
 
 Strata saves each edit to SQLite and writes the Markdown copy after a short pause. ⌘S flushes pending changes. **Settings → General → Show Notes Folder** reveals the Markdown folder in Finder. The app stores **plaintext local copies** inside its sandbox under `Library/Application Support/Strata`.
 
 - `Databases/Notes.db` holds the notes, notebook metadata and pending sync state.
 - `Notes/` holds one Markdown file per note. Strata uses the first line’s visible text for the filename, keeping link labels and removing Markdown formatting. Duplicate names get numbers, such as `Ideas.md` and `Ideas 2.md`.
 - `Notes/Conflicts/` holds backups when both the Markdown file and the database have unsaved changes to the same note.
+- `Syncing.log` keeps the latest 1,000 lines of sync activity and errors. Choose **Window → Logs** (⇧⌘L) to see new entries as they arrive, newest first. Entries omit note text, filenames, secret keys, and tokens.
 
 The filename follows the title until you rename the file in Finder. Keep the `.md` extension and leave the file in `Notes/`. Strata remembers your custom name without changing the note’s text or sync identity. New UTF-8 `.md` files placed directly in this folder keep their original filenames.
 
@@ -62,7 +65,7 @@ Choose **File → Sign in to Micro.blog** and approve access in the browser. Str
 
 The shared iCloud records don’t include a Micro.blog username. If iCloud is unavailable, there’s no valid key, or there are multiple distinct keys, Strata asks you to enter the key. Strata for Mac only reads from the private CloudKit database in `iCloud.blog.micro.shared`. Even development builds use the production container to find keys saved by the released apps.
 
-If you cancel the first key prompt, you can finish setup in **Strata → Settings… → Secret Key** until you quit or sign out. Choose **Note Settings on Micro.blog** to find your key. To replace a key on this Mac, choose **Edit**, enter the new key, then choose **Save & Sync**.
+If you cancel the first key prompt, you can finish setup in **Strata → Settings… → Security** until you quit or sign out. Choose **Note Settings on Micro.blog** to find your key. To replace a key on this Mac, choose **Edit**, enter the new key, then choose **Save & Sync**.
 
 Strata uses the OAuth authorization code flow with S256 PKCE. The Strata site serves `static/client.json` at [strata.micro.blog/client.json](https://strata.micro.blog/client.json) to register the `strata://auth/callback` redirect. Each attempt is valid for 20 minutes and ends if you quit the app.
 
@@ -70,13 +73,15 @@ Strata checks all notebooks before uploading pending notes. Nonempty local notes
 
 Strata syncs at launch, whenever you return to the app, and every two minutes. It saves edits locally as you type and uploads them after you stop typing for three seconds. Switching to another app or quitting starts the upload immediately. When you quit, Strata waits up to five seconds for uploads to finish and keeps any unsynced edits on this Mac for the next launch.
 
-Use **File → Refresh** (⇧⌘R) to sync immediately or retry after a connection failure. A spinner appears beside the notebook picker during sync and draft saves. Open **Settings → Secret Key** to see sync warnings and errors.
+Use **File → Refresh** (⇧⌘R) to sync immediately or retry after a connection failure. Refresh also checks the Notes folder for missed edits, even when signed out. A spinner appears beside the notebook picker during sync and draft saves. Open **Settings → Security** to see sync warnings and errors.
+
+If Micro.blog rejects an individual note, Strata keeps the edit locally, continues uploading other notes, and retries the rejected note after the next successful refresh.
 
 If the key unlocks some encrypted notes, Strata syncs the readable ones and reports how many it skipped. Any local copies and pending edits for skipped notes stay on this Mac. If there are unreadable notes and the key unlocks none, Strata pauses before merging or uploading anything.
 
 ## Versions and sharing
 
-Right-click a synced note or use **Note → View Versions…** to browse saved versions from Micro.blog. Select a version, then use **Compare with** to choose the current note or another saved version. Red lines (−) appear only in the comparison and green lines (+) appear only in the selected version. **Copy Version** copies the selected Markdown without those markings.
+Right-click a synced note or use **Note → Versions…** to browse saved versions from Micro.blog. Select a version, then use **Compare with** to choose the current note or another saved version. Red lines (−) appear only in the comparison and green lines (+) appear only in the selected version. **Copy Version** copies the selected Markdown without those markings.
 
 **Restore Version…** asks before replacing the current text, including unsynced edits. The note keeps its notebook and sharing settings. If the note is shared, its existing link will show the restored text after sync.
 

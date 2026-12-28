@@ -11,6 +11,7 @@ extern NSNotificationName const MBEditorPreferencesChanged;
 @property (readonly) NSFont* font;
 
 + (instancetype) current;
++ (NSFont *) fontForFamily:(NSString *)family size:(CGFloat)size;
 - (void) save;
 
 @end

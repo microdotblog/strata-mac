@@ -3,11 +3,12 @@
 #import "MBAppDelegate.h"
 #import "MBNotesKeyPanel.h"
 #import "MBEditorPreferences.h"
+#import "MBFontPickerController.h"
 #import "NSMenuItem+RSCore.h"
 
 static NSString* const GeneralPane = @"General";
 static NSString* const NotebooksPane = @"Notebooks";
-static NSString* const SecretKeyPane = @"Secret Key";
+static NSString* const SecurityPane = @"Security";
 static const CGFloat SecretKeyEditorHeight = 348;
 static const CGFloat SecretKeyPreviewHeight = 276;
 
@@ -15,7 +16,8 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 @property (weak) MBNotesController* main;
 @property (weak) MBAppDelegate* app;
 @property (strong) NSView* generalPane;
-@property (strong) NSPopUpButton* fontFamily;
+@property (strong) NSButton* fontFamily;
+@property (strong) NSPopover* fontPopover;
 @property (strong) NSPopUpButton* fontSize;
 @property (strong) NSPopUpButton* lineSpacing;
 @property (strong) NSPopUpButton* editorWidth;
@@ -77,7 +79,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (NSArray *) toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar
 {
-	return @[GeneralPane, NotebooksPane, SecretKeyPane];
+	return @[GeneralPane, NotebooksPane, SecurityPane];
 }
 
 - (NSArray *) toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar
@@ -92,7 +94,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (NSToolbarItem *) toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSString *)identifier willBeInsertedIntoToolbar:(BOOL)flag
 {
-	BOOL key = [identifier isEqual:SecretKeyPane];
+	BOOL key = [identifier isEqual:SecurityPane];
 	BOOL general = [identifier isEqual:GeneralPane];
 	NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
 	item.label = identifier;
@@ -114,7 +116,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (void) showSecretKey:(id)sender
 {
-	[self showPane:self.keyPane identifier:SecretKeyPane];
+	[self showPane:self.keyPane identifier:SecurityPane];
 }
 
 - (void) showPane:(NSView *)pane identifier:(NSString *)identifier
@@ -126,6 +128,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	}
 	window.toolbar.selectedItemIdentifier = identifier;
 	if (window.contentView != pane) {
+		[self.fontPopover close];
 		[window makeFirstResponder:nil];
 		[self resetKeyEditor];
 		if (pane == self.keyPane) {
@@ -159,6 +162,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (void) windowWillClose:(NSNotification *)notification
 {
+	[self.fontPopover close];
 	[self resetKeyEditor];
 }
 
@@ -180,14 +184,26 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (void) setupGeneral
 {
-	self.generalPane = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 490, 254)];
+	self.generalPane = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 490, 266)];
 	NSTextField* title = [NSTextField labelWithString:@"Editor"];
 	title.font = [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold];
-	self.fontFamily = [self preferencePopup:@"Font"];
-	[self.fontFamily addItemWithTitle:@"System Font"];
-	[self.fontFamily.menu addItem:NSMenuItem.separatorItem];
-	[self.fontFamily addItemsWithTitles:[NSFontManager.sharedFontManager.availableFontFamilies sortedArrayUsingSelector:@selector(localizedStandardCompare:)]];
-	self.fontSize = [self preferencePopup:@"Font size"];
+	NSImage* chevron = [NSImage imageWithSystemSymbolName:@"chevron.down" accessibilityDescription:nil];
+	chevron = [chevron imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightSemibold]];
+	CGFloat gap = 4;
+	NSSize size = NSMakeSize(chevron.size.width + gap, chevron.size.height);
+	NSImage* paddedChevron = [NSImage imageWithSize:size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+		[chevron drawAtPoint:NSMakePoint(gap, 0) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+		return YES;
+	}];
+	paddedChevron.template = YES;
+	self.fontFamily = [NSButton buttonWithTitle:@"System Font" image:paddedChevron target:self action:@selector(showFontPicker:)];
+	self.fontFamily.imagePosition = NSImageRight;
+	self.fontFamily.bezelStyle = NSBezelStylePush;
+	self.fontFamily.alignment = NSTextAlignmentLeft;
+	self.fontFamily.cell.lineBreakMode = NSLineBreakByTruncatingTail;
+	[self.fontFamily setAccessibilityLabel:@"Font"];
+	[self.fontFamily setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+	self.fontSize = [self preferencePopup:@"Size"];
 	for (NSInteger size = 10; size <= 36; size++) {
 		[self.fontSize addItemWithTitle:[NSString stringWithFormat:@"%ld pt", (long)size]];
 		self.fontSize.lastItem.tag = size;
@@ -197,23 +213,25 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 		[self.lineSpacing addItemWithTitle:spacing ? [NSString stringWithFormat:@"+%ld pt", (long)spacing] : @"Default"];
 		self.lineSpacing.lastItem.tag = spacing;
 	}
-	self.editorWidth = [self preferencePopup:@"Editor width"];
-	[self.editorWidth addItemsWithTitles:@[@"Full Width", @"Narrow", @"Medium", @"Wide"]];
-	[self.editorWidth itemAtIndex:1].tag = 540;
-	[self.editorWidth itemAtIndex:2].tag = 680;
-	[self.editorWidth itemAtIndex:3].tag = 840;
+	self.editorWidth = [self preferencePopup:@"Width"];
+	[self.editorWidth addItemsWithTitles:@[@"Wide", @"Medium", @"Narrow"]];
+	[self.editorWidth itemAtIndex:0].tag = 840;
+	[self.editorWidth itemAtIndex:1].tag = 680;
+	[self.editorWidth itemAtIndex:2].tag = 540;
+	// Measure System Font before restoring a potentially longer family name.
+	CGFloat controlWidth = ceil(self.fontFamily.intrinsicContentSize.width);
 	[self displayPreferences:MBEditorPreferences.current];
 	NSGridView* grid = [NSGridView gridViewWithViews:@[
 		@[[NSTextField labelWithString:@"Font:"], self.fontFamily],
-		@[[NSTextField labelWithString:@"Font size:"], self.fontSize],
+		@[[NSTextField labelWithString:@"Size:"], self.fontSize],
 		@[[NSTextField labelWithString:@"Line spacing:"], self.lineSpacing],
-		@[[NSTextField labelWithString:@"Editor width:"], self.editorWidth]
+		@[[NSTextField labelWithString:@"Width:"], self.editorWidth]
 	]];
 	grid.rowSpacing = 14;
 	grid.columnSpacing = 12;
 	grid.yPlacement = NSGridCellPlacementCenter;
 	[grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-	[grid columnAtIndex:1].width = 232;
+	[grid columnAtIndex:1].xPlacement = NSGridCellPlacementLeading;
 	NSImage* icon = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
 	NSButton* folder = [NSButton buttonWithTitle:@"Show Notes Folder" image:icon target:self action:@selector(showNotesFolder:)];
 	folder.imagePosition = NSImageLeft;
@@ -224,8 +242,13 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	[NSLayoutConstraint activateConstraints:@[
 		[title.leadingAnchor constraintEqualToAnchor:self.generalPane.leadingAnchor constant:20],
 		[title.topAnchor constraintEqualToAnchor:self.generalPane.topAnchor constant:16],
-		[grid.centerXAnchor constraintEqualToAnchor:self.generalPane.centerXAnchor],
+		[grid.centerXAnchor constraintEqualToAnchor:self.generalPane.centerXAnchor constant:-40],
 		[grid.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:18],
+		[self.fontFamily.widthAnchor constraintGreaterThanOrEqualToConstant:controlWidth],
+		[self.fontFamily.widthAnchor constraintLessThanOrEqualToConstant:232],
+		[self.fontSize.widthAnchor constraintEqualToConstant:controlWidth],
+		[self.lineSpacing.widthAnchor constraintEqualToConstant:controlWidth],
+		[self.editorWidth.widthAnchor constraintEqualToConstant:controlWidth],
 		[folder.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
 		[folder.bottomAnchor constraintEqualToAnchor:self.generalPane.bottomAnchor constant:-18]
 	]];
@@ -236,9 +259,31 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	[NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[self.main.store.folder.url]];
 }
 
+- (void) showFontPicker:(id)sender
+{
+	if (self.fontPopover.shown) {
+		[self.fontPopover close];
+		return;
+	}
+	__weak typeof(self) weak_self = self;
+	MBFontPickerController* picker = [[MBFontPickerController alloc] initWithFamily:MBEditorPreferences.current.fontFamily selection:^(NSString* family) {
+		MBEditorPreferences* preferences = MBEditorPreferences.current;
+		preferences.fontFamily = family;
+		[preferences save];
+		[weak_self displayPreferences:preferences];
+		[weak_self.fontPopover close];
+	}];
+	self.fontPopover = [NSPopover new];
+	self.fontPopover.behavior = NSPopoverBehaviorTransient;
+	self.fontPopover.contentViewController = picker;
+	[self.fontPopover showRelativeToRect:self.fontFamily.bounds ofView:self.fontFamily preferredEdge:NSRectEdgeMaxY];
+}
+
 - (void) displayPreferences:(MBEditorPreferences *)preferences
 {
-	[self.fontFamily selectItemWithTitle:preferences.fontFamily ?: @"System Font"];
+	self.fontFamily.title = preferences.fontFamily ?: @"System Font";
+	self.fontFamily.toolTip = self.fontFamily.title;
+	[self.fontFamily setAccessibilityValue:self.fontFamily.title];
 	[self.fontSize selectItemWithTag:preferences.fontSize];
 	[self.lineSpacing selectItemWithTag:preferences.lineSpacing];
 	[self.editorWidth selectItemWithTag:preferences.editorWidth];
@@ -246,8 +291,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (void) changeEditorPreferences:(id)sender
 {
-	MBEditorPreferences* preferences = [MBEditorPreferences new];
-	preferences.fontFamily = self.fontFamily.indexOfSelectedItem > 0 ? self.fontFamily.titleOfSelectedItem : nil;
+	MBEditorPreferences* preferences = MBEditorPreferences.current;
 	preferences.fontSize = self.fontSize.selectedTag;
 	preferences.lineSpacing = self.lineSpacing.selectedTag;
 	preferences.editorWidth = self.editorWidth.selectedTag;

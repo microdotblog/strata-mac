@@ -122,7 +122,7 @@
 	self.linkCopyButton.translatesAutoresizingMaskIntoConstraints = NO;
 	[self.view addSubview:self.linkCopyButton];
 
-	self.emptyLabel = [NSTextField labelWithString:@"No Note Selected"];
+	self.emptyLabel = [NSTextField labelWithString:@"Create a note with ⌘N"];
 	self.emptyLabel.font = [NSFont systemFontOfSize:18 weight:NSFontWeightMedium];
 	self.emptyLabel.textColor = NSColor.secondaryLabelColor;
 	self.emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -344,7 +344,7 @@
 - (void) notesChanged:(NSNotification *)notification
 {
 	MBNote* changed = notification.userInfo[@"note"];
-	if (self.isViewLoaded && (!changed || self.note == changed)) {
+	if (self.isViewLoaded && (!self.note || !changed || self.note == changed)) {
 		[self displayNote:NO];
 	}
 }
@@ -381,13 +381,10 @@
 	}
 	self.textView.editable = note && !note.isDeleted;
 	self.textView.selectable = self.textView.editable;
-	self.emptyLabel.hidden = note != nil;
-	if (!note && self.store.notes.count == 0) {
-		self.emptyLabel.stringValue = @"Create a note with ⌘N";
-	}
-	else {
-		self.emptyLabel.stringValue = @"No Note Selected";
-	}
+	// Deleted notes can remain in the store until the server confirms deletion.
+	self.emptyLabel.hidden = note != nil || [self.store.notes indexOfObjectPassingTest:^BOOL(MBNote* item, NSUInteger index, BOOL* stop) {
+		return !item.isDeleted;
+	}] != NSNotFound;
 	NSColor* paper = [NSColor colorNamed:@"color_highlight_background"];
 	for (NSDictionary* item in self.store.notebooks) {
 		if ([item[@"id"] isEqual:note ? note.notebookID : self.selectedNotebookID]) {

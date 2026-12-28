@@ -13,6 +13,7 @@
 @property (strong) NSMutableSet* incomingIDs;
 @property (strong) NSMutableSet* unreadableIDs;
 @property (strong) NSMutableSet* unreadableDigests;
+@property (strong) NSMutableSet<MBNote*>* rejectedNotes;
 @property (assign) BOOL decryptedNote;
 @property (assign) NSUInteger decryptionFailures;
 @property (copy) NSString* warning;
@@ -43,6 +44,7 @@
 
 - (void) start
 {
+	[self.store.log record:@"Sync started"];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleSave:) name:MBNotesEdited object:self.store];
 	__weak typeof(self) weak_self = self;
 	self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:120 repeats:YES block:^(NSTimer* timer) {
@@ -53,6 +55,9 @@
 
 - (void) stop
 {
+	if (!self.stopped) {
+		[self.store.log record:@"Sync stopped"];
+	}
 	self.stopped = YES;
 	self.pendingCompletion = nil;
 	self.ready = NO;
@@ -99,6 +104,12 @@
 	void (^finish)(NSError*) = ^(NSError* error) {
 		self.savingDraft = NO;
 		if (!self.stopped) {
+			if (error) {
+				[self.store.log recordError:error operation:@"Saving a draft post"];
+			}
+			else {
+				[self.store.log record:@"Draft post saved"];
+			}
 			completion(error);
 			[self completePendingWritesIfIdle];
 		}
@@ -211,11 +222,14 @@
 		}
 		NSArray* items = response[@"items"];
 		if (error || ![items isKindOfClass:NSArray.class]) {
-			completion(nil, error ?: [MBClient errorWithMessage:@"Couldn’t load note versions."]);
+			NSError* failure = error ?: [MBClient errorWithMessage:@"Couldn’t load note versions."];
+			[self.store.log recordError:failure operation:@"Loading note versions"];
+			completion(nil, failure);
 			return;
 		}
 		for (NSDictionary* item in items) {
 			if (![item isKindOfClass:NSDictionary.class] || ![item[@"content_text"] isKindOfClass:NSString.class]) {
+				[self.store.log record:@"Error — Unexpected note version data"];
 				completion(nil, [MBClient errorWithMessage:@"Unexpected note version data."]);
 				return;
 			}
@@ -233,8 +247,17 @@
 	// The feed reports today's sharing status even for older versions. Check
 	// for Base64 long enough to contain a nonce and authentication tag.
 	NSString* trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-	NSData* data = [[NSData alloc] initWithBase64EncodedString:trimmed options:0];
-	return data.length >= 28 ? [MBNote decryptText:trimmed withKey:self.client.secretKey] : text;
+	if (![MBNote encryptedDataFromText:trimmed]) {
+		return text;
+	}
+	NSString* decoded = [MBNote decryptText:trimmed withKey:self.client.secretKey];
+	// Normal sentences can look like Base64 after the decoder removes spaces.
+	// Keep plaintext readable, but never offer a failed wrapped payload for restore.
+	if (!decoded && [trimmed containsString:@" "] &&
+		[trimmed rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound) {
+		return text;
+	}
+	return decoded;
 }
 
 - (BOOL) canCreateNotebook
@@ -306,6 +329,7 @@
 			return;
 		}
 		// The feed includes notebook type, colors, and any changes to the default notebook.
+		[self.store.log record:params ? (notebookID ? @"Notebook updated" : @"Notebook created") : @"Notebook deleted"];
 		self.ready = NO;
 		self.busy = NO;
 		completion(response, nil);
@@ -325,7 +349,17 @@
 - (void) finishWithError:(NSError *)error
 {
 	self.busy = NO;
-	self.error = error;
+	if (error || !self.rejectedNotes.count) {
+		self.error = error;
+	}
+	if ([error.domain isEqual:@"Strata"]) {
+		// Sync validation errors use fixed messages defined here. Keep server
+		// responses and system error descriptions out of the log.
+		[self.store.log record:[@"Error — " stringByAppendingString:error.localizedDescription]];
+	}
+	else if (error) {
+		[self.store.log recordError:error operation:self.incoming ? @"Refreshing notes" : @"Sending changes"];
+	}
 	self.incoming = nil;
 	self.incomingIDs = nil;
 	if (error) {
@@ -346,11 +380,23 @@
 - (void) refresh
 {
 	// A manual refresh also requests an immediate upload after the merge.
+	if (self.stopped) {
+		return;
+	}
+	[self.store scanForExternalEdits];
 	[self.saveTimer invalidate];
-	[self refreshAutomatically];
+	[self beginRefresh];
 }
 
 - (void) refreshAutomatically
+{
+	if (!self.stopped && !self.store.folder.watching) {
+		[self.store scanForExternalEdits];
+	}
+	[self beginRefresh];
+}
+
+- (void) beginRefresh
 {
 	if (self.stopped || ![self.client.username isEqual:self.store.username] || !self.client.secretKey.length) {
 		return;
@@ -361,6 +407,7 @@
 		return;
 	}
 	self.refreshAfterWrite = NO;
+	[self.store.log record:@"Refreshing notebooks and notes"];
 	self.incoming = [NSMutableArray array];
 	self.busy = YES;
 	self.error = nil;
@@ -402,7 +449,7 @@
 		if (skipped && !self.decryptedNote) {
 			// Plaintext and empty notes cannot confirm that the key works.
 			NSString* message = self.decryptionFailures
-				? @"No encrypted notes could be unlocked. Check the key in Settings → Secret Key. Nothing was uploaded."
+				? @"No encrypted notes could be unlocked. Check the key in Settings → Security. Nothing was uploaded."
 				: @"Micro.blog returned unreadable note data. Nothing was uploaded. Try syncing again.";
 			[self finishWithError:[MBClient errorWithMessage:message]];
 			return;
@@ -417,6 +464,9 @@
 				? [NSString stringWithFormat:@"1 note skipped. Note %@ %@.", self.unreadableIDs.anyObject, reason]
 				: [NSString stringWithFormat:@"%lu notes skipped because they %@.", (unsigned long)skipped, reason];
 		}
+		[self.store.log record:[NSString stringWithFormat:@"Refreshed %lu notebooks, %lu notes, %lu skipped",
+			(unsigned long)self.notebooks.count, (unsigned long)self.incoming.count, (unsigned long)skipped]];
+		self.rejectedNotes = [NSMutableSet set];
 		self.ready = YES;
 		self.incoming = nil;
 		self.incomingIDs = nil;
@@ -539,7 +589,7 @@
 		if (self.saveTimer.valid && note.needsSync && !note.isDeleted) {
 			continue;
 		}
-		if ([self isNoteUnreadable:note]) {
+		if ([self isNoteUnreadable:note] || [self.rejectedNotes containsObject:note]) {
 			continue;
 		}
 		if (note.notebookID.longLongValue >= 0 && (note.needsSync || note.hasPendingMove) && (note.noteID || note.text.length || note.pendingCreate)) {
@@ -559,6 +609,34 @@
 		}
 	}
 	return nil;
+}
+
+- (void) handleWriteError:(NSError *)error forNote:(MBNote *)note
+{
+	// Only skip definite, per-note rejections. Stop on authentication, throttling,
+	// connection failures and ambiguous writes until we reconcile with the server.
+	if ([error.domain isEqual:@"Micro.blog"] &&
+		[@[@400, @403, @404, @409, @413, @415, @422] containsObject:@(error.code)]) {
+		if (!note.noteID && note.pendingCreate) {
+			// No server copy to reconcile. A local delete or move can proceed normally.
+			note.pendingCreate = nil;
+			note.hasPendingMove = NO;
+			if (note.isDeleted) {
+				[self.store forgetNote:note];
+			}
+			else if (![self.store saveNote:note]) {
+				[self finishWithError:self.store.saveError];
+				return;
+			}
+		}
+		[self.rejectedNotes addObject:note];
+		self.error = error;
+		[self.store.log recordError:error operation:@"Note rejected. Will retry after refresh"];
+		[self sendNextNote];
+	}
+	else {
+		[self finishWithError:error];
+	}
 }
 
 - (void) sendNextNote
@@ -595,9 +673,10 @@
 				return;
 			}
 			if (error) {
-				[self finishWithError:error];
+				[self handleWriteError:error forNote:next];
 				return;
 			}
+			[self.store.log record:@"Note deleted on Micro.blog"];
 			[self.store forgetNote:next];
 			[self sendNextNote];
 		}];
@@ -622,7 +701,7 @@
 		}
 		MBNote* remote = [MBNote noteWithDictionary:response notebookID:nil secretKey:self.client.secretKey];
 		if (error || ![remote.noteID isEqual:note.noteID]) {
-			[self finishWithError:error ?: [MBClient errorWithMessage:@"Couldn’t load the note to move it."]];
+			[self handleWriteError:error ?: [MBClient errorWithMessage:@"Couldn’t load the note to move it."] forNote:note];
 			return;
 		}
 		if (![remote.serverDigest isEqual:note.serverDigest] || remote.isEncrypted != note.isEncrypted || remote.isShared != note.isShared) {
@@ -709,10 +788,15 @@
 			}
 			[self.store notifyChange:next];
 		}
-		if (error) {
+		if (error && !sharing) {
+			[self handleWriteError:error forNote:next];
+		}
+		else if (error) {
 			[self finishWithError:error];
 		}
 		else {
+			[self.store.log record:sharing ? (sharing.boolValue ? @"Note shared" : @"Note unshared") :
+				(serverText ? @"Note moved" : @"Note uploaded")];
 			[self sendNextNote];
 		}
 		if (completion) {
