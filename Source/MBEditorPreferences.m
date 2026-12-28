@@ -10,9 +10,15 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 	self = [super init];
 	if (self) {
 		_fontSize = 15;
+		_lineHeight = 1.0;
 		_editorWidth = 840;
 	}
 	return self;
+}
+
++ (NSArray<NSNumber*> *) lineHeights
+{
+	return @[@1.0, @1.2, @1.4, @1.6];
 }
 
 + (instancetype) current
@@ -24,7 +30,17 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 	if (size >= 10 && size <= 36) {
 		preferences.fontSize = size;
 	}
-	preferences.lineSpacing = [values[@"spacing"] integerValue];
+	CGFloat height = [values[@"lineHeight"] doubleValue];
+	if (!values[@"lineHeight"] && [values[@"spacing"] doubleValue] > 0) {
+		// Convert the old extra points to a multiple of the saved font's natural line height.
+		CGFloat natural = [[NSLayoutManager new] defaultLineHeightForFont:preferences.font];
+		height = 1.0 + [values[@"spacing"] doubleValue] / natural;
+	}
+	for (NSNumber* option in self.lineHeights) {
+		if (fabs(option.doubleValue - height) < fabs(preferences.lineHeight - height)) {
+			preferences.lineHeight = option.doubleValue;
+		}
+	}
 	// A missing value or the former Full Width setting (0) uses Wide.
 	NSInteger width = [values[@"width"] integerValue];
 	if (width > 0) {
@@ -51,7 +67,7 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 
 - (void) save
 {
-	NSMutableDictionary* values = [@{ @"size": @(self.fontSize), @"spacing": @(self.lineSpacing), @"width": @(self.editorWidth) } mutableCopy];
+	NSMutableDictionary* values = [@{ @"size": @(self.fontSize), @"lineHeight": @(self.lineHeight), @"width": @(self.editorWidth) } mutableCopy];
 	values[@"family"] = self.fontFamily;
 	[NSUserDefaults.standardUserDefaults setObject:values forKey:EditorDefaults];
 	[NSNotificationCenter.defaultCenter postNotificationName:MBEditorPreferencesChanged object:self];

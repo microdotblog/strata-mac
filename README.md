@@ -30,7 +30,7 @@ Choose **File → Duplicate Note** (⌘D) or right-click a note and choose **Dup
 
 Choose **View → Preview** (⇧⌘P) to see the rendered note. Press ⇧⌘P again or click the circled × next to **Preview** to return to the source. You can edit a note in one window and keep its preview open in another. Strata renders Markdown locally and shows remote images as linked descriptions.
 
-In **Strata → Settings… → General**, choose the editor font, size, line spacing, and width. Changes apply immediately to open editors and previews. Wide, Medium, and Narrow center the text at a maximum width of 840, 680, and 540 points respectively. The default settings are the 15-point system font, default spacing, and Wide.
+In **Strata → Settings… → General**, choose the editor font, size, line height, and width. Changes apply immediately to open editors and previews. Line height scales the font’s natural line height by 1.0, 1.2, 1.4, or 1.6. Wide, Medium, and Narrow center the text at a maximum width of 840, 680, and 540 points respectively. The default settings are the 15-point system font, 1.0 line height, and Wide.
 
 Click the font name to browse previews or type to search. Click a font or use the arrow keys and press Return to choose it. Select **System Font** at the top of the list to switch back.
 
@@ -65,7 +65,7 @@ Choose **File → Sign in to Micro.blog** and approve access in the browser. Str
 
 The shared iCloud records don’t include a Micro.blog username. If iCloud is unavailable, there’s no valid key, or there are multiple distinct keys, Strata asks you to enter the key. Strata for Mac only reads from the private CloudKit database in `iCloud.blog.micro.shared`. Even development builds use the production container to find keys saved by the released apps.
 
-If you cancel the first key prompt, you can finish setup in **Strata → Settings… → Security** until you quit or sign out. Choose **Note Settings on Micro.blog** to find your key. To replace a key on this Mac, choose **Edit**, enter the new key, then choose **Save & Sync**.
+If you cancel the first key prompt, you can finish setup in **Strata → Settings… → Security** until you quit or sign out. Choose **Notes Settings on Micro.blog** to find your key. To replace a key on this Mac, choose **Edit**, enter the new key, then choose **Save & Sync**.
 
 Strata uses the OAuth authorization code flow with S256 PKCE. The Strata site serves `static/client.json` at [strata.micro.blog/client.json](https://strata.micro.blog/client.json) to register the `strata://auth/callback` redirect. Each attempt is valid for 20 minutes and ends if you quit the app.
 

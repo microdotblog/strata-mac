@@ -6,9 +6,12 @@
 + (NSAttributedString *) render:(NSString *)text preferences:(MBEditorPreferences *)preferences
 {
 	NSFont* base = preferences.font;
+	NSMutableParagraphStyle* baseStyle = [NSMutableParagraphStyle new];
+	baseStyle.lineHeightMultiple = preferences.lineHeight;
 	NSAttributedString* markdown = [[NSAttributedString alloc] initWithMarkdownString:text options:nil baseURL:nil error:NULL];
 	if (!markdown) {
-		return [[NSAttributedString alloc] initWithString:text attributes:@{ NSFontAttributeName: base, NSForegroundColorAttributeName: NSColor.textColor }];
+		return [[NSAttributedString alloc] initWithString:text attributes:@{ NSFontAttributeName: base,
+			NSParagraphStyleAttributeName: baseStyle, NSForegroundColorAttributeName: NSColor.textColor }];
 	}
 	// Foundation supplies block semantics without separators. Build a display-only
 	// string so list markers and paragraph breaks never enter the Markdown source.
@@ -32,7 +35,7 @@
 		BOOL cell = block.intentKind == NSPresentationIntentKindTableCell;
 		BOOL bold = header || (cell && block.parentIntent.intentKind == NSPresentationIntentKindTableHeaderRow);
 		NSFont* body = base;
-		NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
+		NSMutableParagraphStyle* style = [baseStyle mutableCopy];
 		if (header) {
 			CGFloat scale = 1.08;
 			switch (block.headerLevel) {
@@ -51,7 +54,6 @@
 			body = [fonts convertFont:base toSize:round(base.pointSize * scale)];
 		}
 		NSColor* color = quote ? NSColor.secondaryLabelColor : NSColor.textColor;
-		style.lineSpacing = preferences.lineSpacing;
 		style.paragraphSpacingBefore = !output.length ? 0 : (header ? 16 : (listItem || cell ? 4 : 10));
 		CGFloat indent = (quote ? 18 : 0) + (listItem ? 24 * MIN(5, listItem.indentationLevel) : 0);
 		style.firstLineHeadIndent = style.headIndent = indent;

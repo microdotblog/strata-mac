@@ -19,7 +19,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 @property (strong) NSButton* fontFamily;
 @property (strong) NSPopover* fontPopover;
 @property (strong) NSPopUpButton* fontSize;
-@property (strong) NSPopUpButton* lineSpacing;
+@property (strong) NSPopUpButton* lineHeight;
 @property (strong) NSPopUpButton* editorWidth;
 @property (strong) NSView* notebooksPane;
 @property (strong) NSView* keyPane;
@@ -116,6 +116,12 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 
 - (void) showSecretKey:(id)sender
 {
+	NSWorkspace* workspace = NSWorkspace.sharedWorkspace;
+	NSURL* browser = [workspace URLForApplicationToOpenURL:MBNotesKeyPanel.settingsURL];
+	NSImage* icon = browser.path.length ? [[workspace iconForFile:browser.path] copy] : nil;
+	icon.size = NSMakeSize(16, 16);
+	self.findKeyButton.image = icon ?: [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil];
+	self.findKeyButton.imagePosition = NSImageLeft;
 	[self showPane:self.keyPane identifier:SecurityPane];
 }
 
@@ -208,10 +214,10 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 		[self.fontSize addItemWithTitle:[NSString stringWithFormat:@"%ld pt", (long)size]];
 		self.fontSize.lastItem.tag = size;
 	}
-	self.lineSpacing = [self preferencePopup:@"Line spacing"];
-	for (NSInteger spacing = 0; spacing <= 8; spacing += 2) {
-		[self.lineSpacing addItemWithTitle:spacing ? [NSString stringWithFormat:@"+%ld pt", (long)spacing] : @"Default"];
-		self.lineSpacing.lastItem.tag = spacing;
+	self.lineHeight = [self preferencePopup:@"Line height"];
+	for (NSNumber* height in MBEditorPreferences.lineHeights) {
+		[self.lineHeight addItemWithTitle:[NSString stringWithFormat:@"%.1f", height.doubleValue]];
+		self.lineHeight.lastItem.representedObject = height;
 	}
 	self.editorWidth = [self preferencePopup:@"Width"];
 	[self.editorWidth addItemsWithTitles:@[@"Wide", @"Medium", @"Narrow"]];
@@ -224,7 +230,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	NSGridView* grid = [NSGridView gridViewWithViews:@[
 		@[[NSTextField labelWithString:@"Font:"], self.fontFamily],
 		@[[NSTextField labelWithString:@"Size:"], self.fontSize],
-		@[[NSTextField labelWithString:@"Line spacing:"], self.lineSpacing],
+		@[[NSTextField labelWithString:@"Line height:"], self.lineHeight],
 		@[[NSTextField labelWithString:@"Width:"], self.editorWidth]
 	]];
 	grid.rowSpacing = 14;
@@ -247,7 +253,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 		[self.fontFamily.widthAnchor constraintGreaterThanOrEqualToConstant:controlWidth],
 		[self.fontFamily.widthAnchor constraintLessThanOrEqualToConstant:232],
 		[self.fontSize.widthAnchor constraintEqualToConstant:controlWidth],
-		[self.lineSpacing.widthAnchor constraintEqualToConstant:controlWidth],
+		[self.lineHeight.widthAnchor constraintEqualToConstant:controlWidth],
 		[self.editorWidth.widthAnchor constraintEqualToConstant:controlWidth],
 		[folder.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
 		[folder.bottomAnchor constraintEqualToAnchor:self.generalPane.bottomAnchor constant:-18]
@@ -285,7 +291,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	self.fontFamily.toolTip = self.fontFamily.title;
 	[self.fontFamily setAccessibilityValue:self.fontFamily.title];
 	[self.fontSize selectItemWithTag:preferences.fontSize];
-	[self.lineSpacing selectItemWithTag:preferences.lineSpacing];
+	[self.lineHeight selectItemAtIndex:[self.lineHeight indexOfItemWithRepresentedObject:@(preferences.lineHeight)]];
 	[self.editorWidth selectItemWithTag:preferences.editorWidth];
 }
 
@@ -293,7 +299,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 {
 	MBEditorPreferences* preferences = MBEditorPreferences.current;
 	preferences.fontSize = self.fontSize.selectedTag;
-	preferences.lineSpacing = self.lineSpacing.selectedTag;
+	preferences.lineHeight = [self.lineHeight.selectedItem.representedObject doubleValue];
 	preferences.editorWidth = self.editorWidth.selectedTag;
 	[preferences save];
 }
@@ -322,8 +328,7 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	self.keyStatus = [NSTextField wrappingLabelWithString:@""];
 	self.keyStatus.font = [NSFont systemFontOfSize:12];
 	self.keyStatus.maximumNumberOfLines = 2;
-	self.findKeyButton = [MBNotesKeyPanel findKeyButton];
-	self.findKeyButton.title = @"Note Settings on Micro.blog";
+	self.findKeyButton = [NSButton buttonWithTitle:@"Notes Settings on Micro.blog" target:MBNotesKeyPanel.class action:@selector(openSettings:)];
 	self.saveKeyButton = [NSButton buttonWithTitle:@"Save & Sync" target:self action:@selector(saveKey:)];
 	NSView* pane = self.keyPane;
 	for (NSView* view in @[title, self.keyAccount, explanation, self.keyDetail, self.keyPreview, self.editKeyButton,

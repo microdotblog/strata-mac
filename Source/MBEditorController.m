@@ -161,7 +161,7 @@
 
 - (void) applyPreferences
 {
-	[self.textView setEditorFont:self.preferences.font lineSpacing:self.preferences.lineSpacing];
+	[self.textView setEditorFont:self.preferences.font lineHeight:self.preferences.lineHeight];
 	self.view.needsLayout = YES;
 	if (self.previewing) {
 		[self renderPreview];

@@ -6,7 +6,7 @@
 
 - (instancetype) initWithUsername:(NSString *)username;
 + (NSSecureTextField *) secretKeyField;
-+ (NSButton *) findKeyButton;
++ (NSURL *) settingsURL;
 + (void) openSettings:(id)sender;
 
 @end

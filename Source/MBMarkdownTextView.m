@@ -22,10 +22,10 @@
 	self.string = text;
 }
 
-- (void) setEditorFont:(NSFont *)font lineSpacing:(CGFloat)spacing
+- (void) setEditorFont:(NSFont *)font lineHeight:(CGFloat)lineHeight
 {
 	NSMutableParagraphStyle* style = [NSMutableParagraphStyle new];
-	style.lineSpacing = spacing;
+	style.lineHeightMultiple = lineHeight;
 	self.defaultParagraphStyle = style;
 	[self.highlightingTextStorage setBaseFont:font paragraphStyle:style];
 	self.typingAttributes = @{ NSFontAttributeName: font, NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: NSColor.textColor };

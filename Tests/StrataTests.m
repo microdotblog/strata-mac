@@ -1819,13 +1819,16 @@ static NSString* TestKey(void)
 	@try {
 		NSButton* family = [settings valueForKey:@"fontFamily"];
 		NSPopUpButton* size = [settings valueForKey:@"fontSize"];
-		NSPopUpButton* spacing = [settings valueForKey:@"lineSpacing"];
+		NSPopUpButton* height = [settings valueForKey:@"lineHeight"];
+		XCTAssertEqualObjects(height.itemTitles, (@[@"1.0", @"1.2", @"1.4", @"1.6"]));
 		NSPopUpButton* width = [settings valueForKey:@"editorWidth"];
 		XCTAssertEqualObjects(width.itemTitles, (@[@"Wide", @"Medium", @"Narrow"]));
 		[defaults removeObjectForKey:@"EditorPreferences"];
 		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 840);
-		[defaults setObject:@{ @"width": @0 } forKey:@"EditorPreferences"];
+		XCTAssertEqual(MBEditorPreferences.current.lineHeight, 1.0);
+		[defaults setObject:@{ @"width": @0, @"spacing": @4 } forKey:@"EditorPreferences"];
 		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 840);
+		XCTAssertEqualWithAccuracy(MBEditorPreferences.current.lineHeight, 1.2, 0.001);
 		[family performClick:nil];
 		NSPopover* popover = [settings valueForKey:@"fontPopover"];
 		popover.animates = NO;
@@ -1848,7 +1851,9 @@ static NSString* TestKey(void)
 		XCTAssertEqualObjects(family.title, @"Georgia");
 		XCTAssertEqualObjects(MBEditorPreferences.current.fontFamily, @"Georgia");
 		[size selectItemWithTag:18];
-		[spacing selectItemWithTag:4];
+		[height selectItemWithTitle:@"1.4"];
+		[height sendAction:height.action to:height.target];
+		XCTAssertEqualWithAccuracy(MBEditorPreferences.current.lineHeight, 1.4, 0.001);
 		[width selectItemWithTag:540];
 		[width sendAction:width.action to:width.target];
 		[window.window layoutIfNeeded];
@@ -1862,7 +1867,8 @@ static NSString* TestKey(void)
 			XCTAssertEqualObjects(font.familyName, @"Georgia");
 			XCTAssertEqual(font.pointSize, 18);
 			NSParagraphStyle* style = [view.textStorage attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
-			XCTAssertEqual(style.lineSpacing, 4);
+			XCTAssertEqualWithAccuracy(style.lineHeightMultiple, 1.4, 0.001);
+			XCTAssertEqual(style.lineSpacing, 0);
 			NSFont* bold = [view.textStorage attribute:NSFontAttributeName atIndex:10 effectiveRange:NULL];
 			XCTAssertTrue([NSFontManager.sharedFontManager traitsOfFont:bold] & NSBoldFontMask);
 		}
@@ -1875,10 +1881,11 @@ static NSString* TestKey(void)
 		[table sendAction:table.action to:table.target];
 		XCTAssertEqualObjects(family.title, @"System Font");
 		[size selectItemWithTag:15];
-		[spacing selectItemWithTag:0];
+		[height selectItemWithTitle:@"1.0"];
 		[width selectItemWithTitle:@"Wide"];
 		[width sendAction:width.action to:width.target];
 		XCTAssertEqual(MBEditorPreferences.current.fontSize, 15);
+		XCTAssertEqual(MBEditorPreferences.current.lineHeight, 1.0);
 		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 840);
 		XCTAssertNil(MBEditorPreferences.current.fontFamily);
 	}

@@ -98,9 +98,14 @@
 	]];
 }
 
++ (NSURL *) settingsURL
+{
+	return [NSURL URLWithString:@"https://micro.blog/account/notes/settings"];
+}
+
 + (void) openSettings:(id)sender
 {
-	[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"https://micro.blog/account/notes/settings"]];
+	[NSWorkspace.sharedWorkspace openURL:self.settingsURL];
 }
 
 - (void) cancelOperation:(id)sender
