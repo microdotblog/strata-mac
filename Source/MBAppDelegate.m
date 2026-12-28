@@ -80,10 +80,12 @@
 	[self.main.sync stop];
 	self.main.sync = [[MBNotesSync alloc] initWithStore:self.main.store client:self.client];
 	[self.main.sync start];
+	[self.client reportStats];
 }
 
 - (void) applicationDidBecomeActive:(NSNotification *)notification
 {
+	[self.client reportStats];
 	[self.client checkDictationAccess:nil];
 	[self.main.sync refreshAutomatically];
 }

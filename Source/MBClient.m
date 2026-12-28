@@ -1,6 +1,11 @@
 #import "MBClient.h"
 #import <CloudKit/CloudKit.h>
 #import <Security/Security.h>
+#import <sys/utsname.h>
+
+static NSString* const StatsPath = @"/account/stats";
+static NSString* const StatsInstallID = @"StatsInstallID";
+static NSString* const StatsLastSubmissionDate = @"StatsLastSubmissionDate";
 
 @interface MBRedirectDelegate : NSObject <NSURLSessionTaskDelegate>
 @end
@@ -147,11 +152,15 @@
 	[request setValue:@"Strata for Mac" forHTTPHeaderField:@"User-Agent"];
 	[request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
 	BOOL micropub = [url.path isEqual:@"/micropub"];
-	BOOL authenticated = [path hasPrefix:@"/notes"] || micropub || [path isEqual:@"/pages/autosave"];
+	BOOL authenticated = [path hasPrefix:@"/notes"] || micropub || [path isEqual:@"/pages/autosave"] || [path isEqual:StatsPath];
 	if (_token && authenticated) {
 		[request setValue:[@"Bearer " stringByAppendingString:_token] forHTTPHeaderField:@"Authorization"];
 	}
-	if ([path isEqual:@"/notes/audio"] && [method isEqual:@"POST"]) {
+	if ([path isEqual:StatsPath]) {
+		[request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+		request.HTTPBody = [NSJSONSerialization dataWithJSONObject:parameters options:0 error:NULL];
+	}
+	else if ([path isEqual:@"/notes/audio"] && [method isEqual:@"POST"]) {
 		NSString* boundary = NSUUID.UUID.UUIDString;
 		NSString* header = [NSString stringWithFormat:@"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio-note.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n", boundary];
 		NSMutableData* body = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
@@ -203,6 +212,52 @@
 	}];
 	[task resume];
 	return task;
+}
+
+- (void) reportStats
+{
+	[self reportStatsWithDefaults:NSUserDefaults.standardUserDefaults];
+}
+
+- (void) reportStatsWithDefaults:(NSUserDefaults *)defaults
+{
+	if (!_token.length || !self.username.length) {
+		return;
+	}
+	NSDate* now = NSDate.date;
+	NSDate* last = [defaults objectForKey:StatsLastSubmissionDate];
+	if ([last isKindOfClass:NSDate.class] && [now timeIntervalSinceDate:last] < 60 * 60) {
+		return;
+	}
+
+	NSString* installID = [defaults stringForKey:StatsInstallID];
+	if (!installID.length) {
+		installID = NSUUID.UUID.UUIDString;
+		[defaults setObject:installID forKey:StatsInstallID];
+	}
+	NSProcessInfo* process = NSProcessInfo.processInfo;
+	NSOperatingSystemVersion os = process.operatingSystemVersion;
+	NSString* version = [NSString stringWithFormat:@"%ld.%ld", os.majorVersion, os.minorVersion];
+	if (os.patchVersion > 0) {
+		version = [version stringByAppendingFormat:@".%ld", os.patchVersion];
+	}
+	struct utsname systemInfo;
+	NSString* architecture = uname(&systemInfo) == 0 ? [NSString stringWithUTF8String:systemInfo.machine] : nil;
+	NSDictionary* stats = @{
+		@"app_name": @"Strata",
+		@"platform": @"macos",
+		@"app_version": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
+		@"app_build": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
+		@"os_version": version,
+		@"macos_version": version,
+		@"cpu_architecture": architecture ?: @"unknown",
+		@"memory_bytes": @(process.physicalMemory),
+		@"install_id": installID
+	};
+	// Rate-limit failed attempts too, so switching apps while offline doesn't retry.
+	[defaults setObject:now forKey:StatsLastSubmissionDate];
+	[self request:@"POST" path:StatsPath parameters:stats completion:^(NSDictionary* response, NSError* error) {
+	}];
 }
 
 - (void) checkDictationAccess:(void (^)(NSError* error))completion

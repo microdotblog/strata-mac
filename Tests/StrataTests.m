@@ -15,6 +15,7 @@
 
 @interface MBClient (Testing)
 - (NSURLRequest *) requestWithMethod:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters;
+- (void) reportStatsWithDefaults:(NSUserDefaults *)defaults;
 @end
 
 @interface MBAudioNoteController (Testing)
@@ -93,12 +94,18 @@ static NSString* TestKey(void)
 @property (copy) MBResponse completion;
 @property (copy) NSDictionary* verificationResponse;
 @property (assign) NSUInteger posts;
+@property (assign) NSUInteger statsChecks;
 @property (copy) NSArray* cloudKeys;
 @property (assign) NSUInteger cloudRequests;
 @property (assign) BOOL savedCredentials;
 @end
 
 @implementation StubClient
+
+- (void) reportStats
+{
+	self.statsChecks++;
+}
 
 - (BOOL) saveCredentials
 {
@@ -1517,6 +1524,58 @@ static NSString* TestKey(void)
 	[main close];
 }
 
+- (void) testStatsRequireSignInAndThrottleAcrossLaunches
+{
+	NSString* suite = NSUUID.UUID.UUIDString;
+	NSUserDefaults* defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+	[self addTeardownBlock:^{
+		[defaults removePersistentDomainForName:suite];
+	}];
+	for (NSDictionary* credentials in @[@{}, @{ @"username": @"test" }, @{ @"token": @"test" }]) {
+		StubClient* local = [[StubClient alloc] initWithCredentials:credentials];
+		[local reportStatsWithDefaults:defaults];
+		XCTAssertEqual(local.posts, 0u);
+	}
+	XCTAssertNil([defaults objectForKey:@"StatsInstallID"]);
+	XCTAssertNil([defaults objectForKey:@"StatsLastSubmissionDate"]);
+
+	[self.client reportStatsWithDefaults:defaults];
+	XCTAssertEqual(self.client.posts, 1u);
+	NSURLRequest* request = [self.client requestWithMethod:self.client.method path:self.client.path parameters:self.client.params];
+	XCTAssertEqualObjects(request.URL.absoluteString, @"https://micro.blog/account/stats");
+	XCTAssertEqualObjects([request valueForHTTPHeaderField:@"Authorization"], @"Bearer test");
+	XCTAssertEqualObjects([request valueForHTTPHeaderField:@"Content-Type"], @"application/json");
+	NSDictionary* stats = [NSJSONSerialization JSONObjectWithData:request.HTTPBody options:0 error:NULL];
+	XCTAssertEqualObjects(stats[@"app_name"], @"Strata");
+	XCTAssertEqualObjects(stats[@"platform"], @"macos");
+	XCTAssertTrue([stats[@"install_id"] length] > 0);
+	XCTAssertNil(stats[@"token"]);
+	XCTAssertNil(stats[@"key"]);
+	[self.client reply:nil];
+
+	StubClient* next = [[StubClient alloc] initWithCredentials:@{ @"username": @"test", @"token": @"test" }];
+	[next reportStatsWithDefaults:defaults];
+	XCTAssertEqual(next.posts, 0u);
+	[defaults setObject:[NSDate dateWithTimeIntervalSinceNow:-3601] forKey:@"StatsLastSubmissionDate"];
+	[next reportStatsWithDefaults:defaults];
+	XCTAssertEqual(next.posts, 1u);
+	XCTAssertEqualObjects(next.params[@"install_id"], stats[@"install_id"]);
+}
+
+- (void) testStatsOnActivationSkipPendingSignIn
+{
+	MBAppDelegate* app = [[MBAppDelegate alloc] init];
+	NSNotification* activation = [NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:NSApp];
+	[app setValue:self.client forKey:@"pendingClient"];
+	[app applicationDidBecomeActive:activation];
+	XCTAssertEqual(self.client.statsChecks, 0u);
+	[app setValue:nil forKey:@"pendingClient"];
+	[app setValue:self.client forKey:@"client"];
+	self.client.verificationResponse = @{ @"username": @"test", @"token": @"test" };
+	[app applicationDidBecomeActive:activation];
+	XCTAssertEqual(self.client.statsChecks, 1u);
+}
+
 - (void) testOAuthSignIn
 {
 	MBSignIn* attempt = [[MBSignIn alloc] initWithClient:self.client];
@@ -2890,6 +2949,7 @@ static NSString* TestKey(void)
 	XCTAssertNil(main.window.attachedSheet);
 	XCTAssertNil(app.pendingUsername);
 	self.client = [app valueForKey:@"client"];
+	XCTAssertEqual(self.client.statsChecks, 1u);
 	self.sync = main.sync;
 	XCTAssertTrue(self.client.savedCredentials);
 	XCTAssertEqualObjects(self.client.secretKey, TestKey());

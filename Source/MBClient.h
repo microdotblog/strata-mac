@@ -11,6 +11,7 @@ typedef void (^MBResponse)(NSDictionary* response, NSError* error);
 @property (copy) void (^dictationAccessChanged)(void);
 - (instancetype) initWithCredentials:(NSDictionary *)credentials;
 - (instancetype) clientWithSecretKey:(NSString *)key;
+- (void) reportStats;
 - (void) checkDictationAccess:(void (^)(NSError* error))completion;
 - (void) fetchCloudKeysWithCompletion:(void (^)(NSArray* keys))completion;
 - (NSURLSessionDataTask *) request:(NSString *)method path:(NSString *)path parameters:(NSDictionary *)parameters completion:(MBResponse)completion;
