@@ -5,7 +5,7 @@
 		<description>Most recent changes with links to updates.</description>
 		<language>en</language>
 		<item>
-			<title>Version 1.0b2</title>
+			<title>Version 1.0</title>
  			<description><![CDATA[
 				<style>
 					ul {
@@ -17,15 +17,15 @@
 				</style>
  				<p>Changes in this version:</p>
  				<ul>
-					<li>Testing...</li>
+					<li>First version for Mac!</li>
 				</ul>
  			]]></description>
-			<pubDate>Sun, 27 Dec 2026 09:55:00 -0500</pubDate>
+			<pubDate>Sun, 28 Dec 2026 09:00:00 -0500</pubDate>
 			<enclosure url="https://s3.amazonaws.com/micro.blog/mac/Strata_1.0.zip"
 				sparkle:shortVersionString="1.0"
-				sparkle:version="2"
-				sparkle:edSignature="N786m/sIQqBzAwdv9WYCoXir59GiuhevwuTtI9vlhjAiD38cj0C9/xZVJn+eL7n0HYkC97EocLPnOMX12ZBxBg=="
-				length="1598963"
+				sparkle:version="3"
+				sparkle:edSignature="LGdcnmcVgE2X8a1QtH+JWK7f5AjHSy7k6Vrx7gEi8KeNcl2HJQV603/kuHBwBYl1Vj4XasFuUMIldwKANGFxDg=="
+				length="1657742"
 				type="application/octet-stream" />
 			<sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
 		</item>
