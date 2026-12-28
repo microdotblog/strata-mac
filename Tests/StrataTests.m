@@ -1825,7 +1825,7 @@ static NSString* TestKey(void)
 		XCTAssertEqualObjects(width.itemTitles, (@[@"Wide", @"Medium", @"Narrow"]));
 		[defaults removeObjectForKey:@"EditorPreferences"];
 		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 840);
-		XCTAssertEqual(MBEditorPreferences.current.lineHeight, 1.0);
+		XCTAssertEqualWithAccuracy(MBEditorPreferences.current.lineHeight, 1.2, 0.001);
 		[defaults setObject:@{ @"width": @0, @"spacing": @4 } forKey:@"EditorPreferences"];
 		XCTAssertEqual(MBEditorPreferences.current.editorWidth, 840);
 		XCTAssertEqualWithAccuracy(MBEditorPreferences.current.lineHeight, 1.2, 0.001);

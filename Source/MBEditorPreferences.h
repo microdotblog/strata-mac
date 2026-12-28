@@ -2,6 +2,11 @@
 
 extern NSNotificationName const MBEditorPreferencesChanged;
 
+enum {
+	MBEditorMinimumFontSize = 12,
+	MBEditorMaximumFontSize = 30
+};
+
 @interface MBEditorPreferences : NSObject
 
 @property (copy) NSString* fontFamily;

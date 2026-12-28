@@ -210,8 +210,8 @@ static const CGFloat SecretKeyPreviewHeight = 276;
 	[self.fontFamily setAccessibilityLabel:@"Font"];
 	[self.fontFamily setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
 	self.fontSize = [self preferencePopup:@"Size"];
-	for (NSInteger size = 10; size <= 36; size++) {
-		[self.fontSize addItemWithTitle:[NSString stringWithFormat:@"%ld pt", (long)size]];
+	for (NSInteger size = MBEditorMinimumFontSize; size <= MBEditorMaximumFontSize; size++) {
+		[self.fontSize addItemWithTitle:@(size).stringValue];
 		self.fontSize.lastItem.tag = size;
 	}
 	self.lineHeight = [self preferencePopup:@"Line height"];

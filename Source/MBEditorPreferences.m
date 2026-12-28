@@ -10,7 +10,7 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 	self = [super init];
 	if (self) {
 		_fontSize = 15;
-		_lineHeight = 1.0;
+		_lineHeight = 1.2;
 		_editorWidth = 840;
 	}
 	return self;
@@ -27,10 +27,10 @@ static NSString* const EditorDefaults = @"EditorPreferences";
 	MBEditorPreferences* preferences = [[self alloc] init];
 	preferences.fontFamily = values[@"family"];
 	NSInteger size = [values[@"size"] integerValue];
-	if (size >= 10 && size <= 36) {
-		preferences.fontSize = size;
+	if (size > 0) {
+		preferences.fontSize = MIN(MBEditorMaximumFontSize, MAX(MBEditorMinimumFontSize, size));
 	}
-	CGFloat height = [values[@"lineHeight"] doubleValue];
+	CGFloat height = values[@"lineHeight"] ? [values[@"lineHeight"] doubleValue] : preferences.lineHeight;
 	if (!values[@"lineHeight"] && [values[@"spacing"] doubleValue] > 0) {
 		// Convert the old extra points to a multiple of the saved font's natural line height.
 		CGFloat natural = [[NSLayoutManager new] defaultLineHeightForFont:preferences.font];

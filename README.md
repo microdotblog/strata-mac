@@ -30,7 +30,7 @@ Choose **File → Duplicate Note** (⌘D) or right-click a note and choose **Dup
 
 Choose **View → Preview** (⇧⌘P) to see the rendered note. Press ⇧⌘P again or click the circled × next to **Preview** to return to the source. You can edit a note in one window and keep its preview open in another. Strata renders Markdown locally and shows remote images as linked descriptions.
 
-In **Strata → Settings… → General**, choose the editor font, size, line height, and width. Changes apply immediately to open editors and previews. Line height scales the font’s natural line height by 1.0, 1.2, 1.4, or 1.6. Wide, Medium, and Narrow center the text at a maximum width of 840, 680, and 540 points respectively. The default settings are the 15-point system font, 1.0 line height, and Wide.
+In **Strata → Settings… → General**, choose the editor font, size, line height, and width. Changes apply immediately to open editors and previews. Line height scales the font’s natural line height by 1.0, 1.2, 1.4, or 1.6. Wide, Medium, and Narrow center the text at a maximum width of 840, 680, and 540 points respectively. The default settings are the 15-point system font, 1.2 line height, and Wide.
 
 Click the font name to browse previews or type to search. Click a font or use the arrow keys and press Return to choose it. Select **System Font** at the top of the list to switch back.
 
