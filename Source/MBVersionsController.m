@@ -1,6 +1,8 @@
 #import "MBVersionsController.h"
 #import "MBMarkdownTextView.h"
 
+static NSString* const CompareWithCurrentNoteKey = @"CompareWithCurrentNote";
+
 @interface MBVersionsController ()
 @property (strong) MBNote* note;
 @property (strong) NSNumber* noteID;
@@ -48,6 +50,7 @@
 	title.lineBreakMode = NSLineBreakByTruncatingTail;
 	[title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
 	self.comparison = [NSButton checkboxWithTitle:@"Compare with current note" target:self action:@selector(compareVersion:)];
+	self.comparison.state = [NSUserDefaults.standardUserDefaults boolForKey:CompareWithCurrentNoteKey] ? NSControlStateValueOn : NSControlStateValueOff;
 	self.comparison.enabled = NO;
 	self.comparison.toolTip = @"Red lines (−) appear only in the current note. Green lines (+) appear only in the selected version.";
 
@@ -211,9 +214,13 @@
 
 - (void) compareVersion:(id)sender
 {
+	BOOL comparing = self.comparison.state == NSControlStateValueOn;
+	if (sender == self.comparison) {
+		[NSUserDefaults.standardUserDefaults setBool:comparing forKey:CompareWithCurrentNoteKey];
+	}
 	NSString* text = self.versionText;
 	self.comparison.enabled = text != nil;
-	NSString* base = self.comparison.state == NSControlStateValueOn ? self.note.text : nil;
+	NSString* base = comparing ? self.note.text : nil;
 	[self.preview.layoutManager removeTemporaryAttribute:NSBackgroundColorAttributeName forCharacterRange:NSMakeRange(0, self.preview.string.length)];
 	self.count.stringValue = [NSString stringWithFormat:@"%lu %@", (unsigned long)self.items.count, self.items.count == 1 ? @"version" : @"versions"];
 	if (!text) {

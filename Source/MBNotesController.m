@@ -26,7 +26,7 @@
 
 @end
 
-@interface MBNotesController () <NSMenuItemValidation>
+@interface MBNotesController () <NSMenuItemValidation, NSSearchFieldDelegate>
 @property (strong) MBVersionsController* versions;
 @property (strong) NSMutableSet<MBAudioNoteController*>* audioNotes;
 @property (strong) NSSearchToolbarItem* searchItem;
@@ -233,6 +233,7 @@
 		search.preferredWidthForSearchField = 200;
 		search.searchField.placeholderString = @"Search";
 		search.searchField.sendsSearchStringImmediately = YES;
+		search.searchField.delegate = self;
 		search.searchField.target = self;
 		search.searchField.action = @selector(search:);
 		self.searchItem = search;
@@ -931,6 +932,19 @@ static NSComparisonResult CompareNotes(MBNote* a, MBNote* b)
 - (void) search:(id)sender
 {
 	[self updateNotesList];
+}
+
+- (BOOL) control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command
+{
+	if (control != self.searchItem.searchField || command != @selector(insertNewline:)) {
+		return NO;
+	}
+	if (self.tableView.numberOfRows > 0) {
+		[self.window makeFirstResponder:self.tableView];
+		[self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+		[self.tableView scrollRowToVisible:0];
+	}
+	return YES;
 }
 
 - (void) focusSearch:(id)sender

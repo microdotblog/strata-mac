@@ -2350,8 +2350,39 @@ static NSString* TestKey(void)
 	XCTAssertFalse([self.store.notes.firstObject isPinned]);
 }
 
+- (void) resetVersionComparisonPreference
+{
+	NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+	NSString* key = @"CompareWithCurrentNote";
+	id original = [defaults objectForKey:key];
+	[self addTeardownBlock:^{
+		[defaults setObject:original forKey:key];
+	}];
+	[defaults removeObjectForKey:key];
+}
+
+- (void) testVersionComparisonPreferenceAcrossWindows
+{
+	[self resetVersionComparisonPreference];
+	[self startSync];
+	[self.client reply:@{ @"items": @[[self sharedNote:@44 text:@"Current"]] }];
+	MBNote* note = self.store.notes.firstObject;
+	for (NSNumber* checked in @[@NO, @YES, @NO]) {
+		MBVersionsController* versions = [[MBVersionsController alloc] initWithNote:note sync:self.sync];
+		[versions loadVersions:nil];
+		[self.client reply:@{ @"items": @[[self sharedNote:@1 text:@"Earlier"]] }];
+		NSButton* compare = [versions valueForKey:@"comparison"];
+		NSTextView* preview = [versions valueForKey:@"preview"];
+		XCTAssertEqual(compare.state, checked.boolValue ? NSControlStateValueOn : NSControlStateValueOff);
+		XCTAssertEqualObjects(preview.string, checked.boolValue ? @"−\tCurrent\n+\tEarlier\n" : @"Earlier");
+		[compare performClick:nil];
+		[versions close];
+	}
+}
+
 - (void) testVersionSheet
 {
+	[self resetVersionComparisonPreference];
 	[self startSync];
 	NSDictionary* latest = [self serverNote:@44 ciphertext:[MBNote encryptText:@"Current note" withKey:TestKey()]];
 	[self.client reply:@{ @"items": @[latest] }];
@@ -2418,6 +2449,7 @@ static NSString* TestKey(void)
 
 - (void) testRestoreVersion
 {
+	[self resetVersionComparisonPreference];
 	[self startSync];
 	[self.client reply:@{ @"items": @[[self sharedNote:@44 text:@"Title\nNew\nEnd"]] }];
 	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
@@ -3007,6 +3039,7 @@ static NSString* TestKey(void)
 	[main showWindow:nil];
 	[main newNote:nil];
 	[self.store editNote:main.editor.note text:@"Reading list\nBooks to pick up this weekend"];
+	MBNote* reading = main.editor.note;
 	[main newNote:nil];
 	[self.store editNote:main.editor.note text:@"Travel plans\nThursday morning"];
 
@@ -3028,9 +3061,22 @@ static NSString* TestKey(void)
 		NSPredicate* focused = [NSPredicate predicateWithFormat:@"currentEditor != nil"];
 		[self expectationForPredicate:focused evaluatedWithObject:search.searchField handler:nil];
 		[self waitForExpectationsWithTimeout:2 handler:nil];
+		NSEvent* enter = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+			timestamp:0 windowNumber:main.window.windowNumber context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+		search.searchField.stringValue = @"no matches";
+		[search.searchField sendAction:search.searchField.action to:search.searchField.target];
+		[main.window sendEvent:enter];
+		XCTAssertNotNil(search.searchField.currentEditor);
+		XCTAssertEqual(main.tableView.selectedRow, -1);
 		search.searchField.stringValue = @"books";
 		[search.searchField sendAction:search.searchField.action to:search.searchField.target];
 		XCTAssertEqual(main.tableView.numberOfRows, 1);
+		[main.window sendEvent:enter];
+		XCTAssertEqual(main.window.firstResponder, main.tableView);
+		XCTAssertEqual(main.tableView.selectedRow, 0);
+		XCTAssertEqual(main.editor.note, reading);
+		XCTAssertEqualObjects(search.searchField.stringValue, @"books");
+		XCTAssertEqual([[main valueForKey:@"windows"] count], 0u);
 		[main newNote:nil];
 		XCTAssertEqualObjects(search.searchField.stringValue, @"");
 		XCTAssertEqual(main.tableView.numberOfRows, count + 1);
