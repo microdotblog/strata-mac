@@ -13,6 +13,8 @@
 - (BOOL) claimLocalNotesForUser:(NSString *)username;
 - (BOOL) saveNotebooks:(NSArray *)items username:(NSString *)username;
 - (NSArray *) notebooksForUser:(NSString *)username;
+- (NSString *) syncCheckpointForUser:(NSString *)username;
+- (BOOL) saveSyncCheckpoint:(NSString *)checkpoint username:(NSString *)username;
 - (void) saveEditorSession:(NSDictionary *)session username:(NSString *)username;
 - (NSDictionary *) editorSessionForUser:(NSString *)username;
 

@@ -34,13 +34,15 @@ extern NSNotificationName const MBNotesSaveFailed;
 - (BOOL) flush;
 - (void) saveEditorSession:(NSDictionary *)session;
 - (NSDictionary *) editorSession;
+- (NSString *) syncCheckpoint;
+- (void) saveSyncCheckpoint:(NSString *)checkpoint;
 - (void) importFiles:(NSSet *)names;
 - (void) scanForExternalEdits;
 - (NSArray *) initialDownloadIDsForNotebooks:(NSArray *)notebooks;
 - (BOOL) showInitialPage:(NSArray *)notes notebooks:(NSArray *)notebooks;
 - (void) discardInitialPage;
 - (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks;
-- (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks preservingNoteIDs:(NSSet *)unreadableIDs;
+- (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks preservingNoteIDs:(NSSet *)preservedIDs;
 - (void) notifyChange:(MBNote *)note;
 
 @end

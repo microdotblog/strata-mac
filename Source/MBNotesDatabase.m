@@ -41,6 +41,7 @@
 		[self migrateFilenames] &&
 		[self executeUpdate:@"CREATE INDEX IF NOT EXISTS updated_at_index ON notes (username, updated_at DESC)"] &&
 		[self executeUpdate:@"CREATE TABLE IF NOT EXISTS notebooks (username TEXT PRIMARY KEY, data BLOB)"] &&
+		[self executeUpdate:@"CREATE TABLE IF NOT EXISTS sync_checkpoints (username TEXT PRIMARY KEY, checkpoint TEXT)"] &&
 		[self executeUpdate:@"CREATE TABLE IF NOT EXISTS editor_sessions (username TEXT PRIMARY KEY, data BLOB)"];
 }
 
@@ -66,6 +67,19 @@
 		return NO;
 	}
 	return YES;
+}
+
+- (NSString *) syncCheckpointForUser:(NSString *)username
+{
+	return [self stringForQuery:@"SELECT checkpoint FROM sync_checkpoints WHERE username = ?", username];
+}
+
+- (BOOL) saveSyncCheckpoint:(NSString *)checkpoint username:(NSString *)username
+{
+	if (!checkpoint) {
+		return [self executeUpdate:@"DELETE FROM sync_checkpoints WHERE username = ?", username];
+	}
+	return [self executeUpdate:@"INSERT OR REPLACE INTO sync_checkpoints (username, checkpoint) VALUES (?, ?)", username, checkpoint];
 }
 
 - (void) saveEditorSession:(NSDictionary *)session username:(NSString *)username

@@ -233,7 +233,7 @@ static NSString* TestKey(void)
 
 - (void) returnNotebooks
 {
-	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=0");
 	[self.client reply:@{ @"items": @[ @{ @"id": @10, @"title": @"Notebook" } ] }];
 	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks/10?count=100&offset=0");
 }
@@ -756,6 +756,146 @@ static NSString* TestKey(void)
 	[self openStore:@"one"];
 	XCTAssertEqual(self.store.notes.count, 1);
 	XCTAssertEqualObjects([self.store.notes.firstObject localID], note.localID);
+}
+
+- (void) startSyncWithCheckpoint
+{
+	XCTAssertTrue([self.store connectAccount:@"test"]);
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[self.sync start];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=0");
+	[self.client reply:@{ @"items": @[@{ @"id": @10, @"title": @"Notebook" }], @"_microblog": @{ @"sync_time": @100 } }];
+	[self.client reply:@{ @"items": @[
+		[self serverNote:@1 ciphertext:[MBNote encryptText:@"First" withKey:TestKey()]],
+		[self serverNote:@2 ciphertext:[MBNote encryptText:@"Second" withKey:TestKey()]]
+	] }];
+	XCTAssertTrue(self.sync.ready);
+}
+
+- (NSDictionary *) changedNote:(NSNumber *)noteID text:(NSString *)text book:(NSNumber *)book
+{
+	NSMutableDictionary* item = [[self serverNote:noteID ciphertext:[MBNote encryptText:text withKey:TestKey()]] mutableCopy];
+	item[@"_microblog"] = @{ @"notebook_id": book, @"is_encrypted": @YES };
+	return item;
+}
+
+- (void) testIncrementalRefreshOnActivationAndTimer
+{
+	[self startSyncWithCheckpoint];
+	MBNote* first = self.store.notes.firstObject;
+	MBAppDelegate* app = [self appWithSync];
+	[app applicationDidBecomeActive:[NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:NSApp]];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=100");
+	NSDictionary* unchanged = @{ @"since_time": @100, @"total": @2, @"ids": @[@1, @2], @"items": @[] };
+	[self.client reply:@{ @"items": self.store.notebooks, @"_microblog": @{ @"sync_time": @110, @"changes": unchanged } }];
+	XCTAssertNil(self.client.completion);
+	XCTAssertFalse(self.sync.busy);
+	XCTAssertEqual(first, self.store.notes.firstObject);
+
+	[[self.sync valueForKey:@"refreshTimer"] fire];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=110");
+	NSArray* books = [self.store.notebooks arrayByAddingObject:@{ @"id": @20, @"title": @"Travel" }];
+	NSDictionary* changes = @{ @"since_time": @110, @"total": @2, @"ids": @[@1, @3],
+		@"items": @[ [self changedNote:@1 text:@"Edited" book:@20], [self changedNote:@3 text:@"New" book:@10] ] };
+	[self.client reply:@{ @"items": books, @"_microblog": @{ @"sync_time": @120, @"changes": changes } }];
+	XCTAssertNil(self.client.completion);
+	XCTAssertEqualObjects(first.text, @"Edited");
+	XCTAssertEqualObjects(first.notebookID, @20);
+	XCTAssertEqualObjects([self.store.notes valueForKey:@"noteID"], (@[@1, @3]));
+	XCTAssertEqualObjects([self.store.notes.lastObject text], @"New");
+	[self.sync refresh];
+	[self returnNotebooks];
+	MBNotesController* main = [app valueForKey:@"main"];
+	[main close];
+}
+
+- (void) testIncrementalRefreshAfterRelaunchAndKeyChange
+{
+	[self startSyncWithCheckpoint];
+	[self openStore:@"test"];
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[self.sync start];
+	XCTAssertFalse(self.sync.ready);
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=100");
+	[self.client reply:nil];
+	XCTAssertFalse(self.sync.ready);
+	[self.sync refreshAutomatically];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=100");
+	NSDictionary* changes = @{ @"since_time": @100, @"total": @2, @"ids": @[@1, @2],
+		@"items": @[ [self changedNote:@2 text:@"New version" book:@10] ] };
+	[self.client reply:@{ @"items": self.store.notebooks, @"_microblog": @{ @"sync_time": @120, @"changes": changes } }];
+	XCTAssertEqualObjects([self.store.notes.lastObject text], @"New version");
+	XCTAssertTrue(self.sync.ready);
+	[self.sync stop];
+	NSString* otherKey = [@"ff" stringByPaddingToLength:64 withString:@"ff" startingAtIndex:0];
+	self.client = [self.client clientWithSecretKey:otherKey];
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[self.sync start];
+	[self returnNotebooks];
+	[self.client reply:@{ @"items": @[[self serverNote:@1 ciphertext:[MBNote encryptText:@"First" withKey:TestKey()]]] }];
+	XCTAssertFalse(self.sync.ready);
+	XCTAssertEqual(self.client.posts, 0u);
+}
+
+- (void) testIncrementalRefreshKeepsSkippedNotesAcrossLaunches
+{
+	[self startSyncWithCheckpoint];
+	[self.sync refresh];
+	[self.client reply:@{ @"items": self.store.notebooks, @"_microblog": @{ @"sync_time": @105 } }];
+	[self.client reply:@{ @"items": @[
+		[self serverNote:@1 ciphertext:@"invalid"],
+		[self serverNote:@2 ciphertext:[MBNote encryptText:@"Second" withKey:TestKey()]]
+	] }];
+	XCTAssertTrue(self.sync.ready);
+	[self openStore:@"test"];
+	self.sync = [[MBNotesSync alloc] initWithStore:self.store client:self.client];
+	[self.sync start];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=105");
+	NSDictionary* changes = @{ @"since_time": @105, @"total": @2, @"ids": @[@1, @2], @"items": @[] };
+	[self.client reply:@{ @"items": self.store.notebooks, @"_microblog": @{ @"sync_time": @110, @"changes": changes } }];
+	XCTAssertTrue(self.sync.ready);
+	XCTAssertNil(self.client.completion);
+	XCTAssertTrue([self.sync.warning containsString:@"1 note"]);
+	MBNote* skipped = [self.store.notes filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"noteID == 1"]].firstObject;
+	XCTAssertTrue([self.sync isNoteUnreadable:skipped]);
+	XCTAssertEqualObjects(skipped.text, @"First");
+	[self.store editNote:skipped text:@"Pending"];
+	[self.sync pushChanges];
+	XCTAssertEqual(self.client.posts, 0u);
+}
+
+- (void) testIncrementalRefreshPreservesLocalEditsAndDetectsDeletion
+{
+	[self startSyncWithCheckpoint];
+	MBNote* first = self.store.notes.firstObject;
+	[self.store editNote:first text:@"Local edit"];
+	[self.sync refreshAutomatically];
+	NSDictionary* changes = @{ @"since_time": @100, @"total": @1, @"ids": @[@1], @"items": @[] };
+	[self.client reply:@{ @"items": self.store.notebooks, @"_microblog": @{ @"sync_time": @110, @"changes": changes } }];
+	XCTAssertEqualObjects(self.store.notes, @[first]);
+	XCTAssertEqualObjects(first.text, @"Local edit");
+	XCTAssertTrue(first.needsSync);
+	XCTAssertNil(self.client.completion);
+	[self.sync pushChanges];
+	XCTAssertEqualObjects(self.client.params[@"id"], @1);
+	[self.client reply:[self serverNote:@1 ciphertext:self.client.params[@"text"]]];
+	XCTAssertFalse(first.needsSync);
+}
+
+- (void) testIncompleteChangesFallBackWithoutApplyingPartialResults
+{
+	[self startSyncWithCheckpoint];
+	[self.sync refreshAutomatically];
+	NSDictionary* changes = @{ @"since_time": @100, @"total": @2, @"ids": @[@1, @3],
+		@"items": @[ [self changedNote:@1 text:@"Partial" book:@10] ] };
+	[self.client reply:@{ @"items": self.store.notebooks, @"_microblog": @{ @"sync_time": @110, @"changes": changes } }];
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks/10?count=100&offset=0");
+	XCTAssertEqualObjects([self.store.notes valueForKey:@"text"], (@[@"First", @"Second"]));
+	[self.client reply:nil];
+	XCTAssertFalse(self.sync.ready);
+	[self.sync refreshAutomatically];
+	[self returnNotebooks];
+	XCTAssertEqualObjects([self.store.notes valueForKey:@"text"], (@[@"First", @"Second"]));
 }
 
 - (void) testAutomaticRefreshAndDelayedUpload
@@ -1384,7 +1524,7 @@ static NSString* TestKey(void)
 	XCTAssertTrue([NSApp.mainMenu performKeyEquivalent:shortcut]);
 	refresh.target = originalTarget;
 	XCTAssertTrue(self.client.usingAI);
-	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=0");
 	if (self.client.completion) {
 		[self returnNotebooks];
 		[self.client reply:@{ @"items": @[] }];
@@ -2243,9 +2383,11 @@ static NSString* TestKey(void)
 	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
 	XCTAssertEqualObjects(preview.string, @"# My draft\nThis is the original text.");
 	XCTAssertTrue(restore.enabled);
-	NSPopUpButton* compare = [versions valueForKey:@"comparison"];
-	[compare selectItemAtIndex:1];
-	[compare sendAction:compare.action to:compare.target];
+	NSButton* compare = [versions valueForKey:@"comparison"];
+	XCTAssertEqualObjects(compare.title, @"Compare with current note");
+	XCTAssertEqual(compare.state, NSControlStateValueOff);
+	[compare performClick:nil];
+	XCTAssertEqual(compare.state, NSControlStateValueOn);
 	XCTAssertTrue([preview.string containsString:@"−\tCurrent note"]);
 	XCTAssertTrue([preview.string containsString:@"+\t# My draft"]);
 	NSButton* copyButton = [versions valueForKey:@"versionCopyButton"];
@@ -2254,12 +2396,15 @@ static NSString* TestKey(void)
 	XCTAssertEqualObjects([board stringForType:NSPasteboardTypeString], @"# My draft\nThis is the original text.");
 	[board releaseGlobally];
 	XCTAssertEqualObjects(copyButton.title, @"✓ Copied");
-	[compare selectItemAtIndex:4];
-	[compare sendAction:compare.action to:compare.target];
+	[compare performClick:nil];
 	XCTAssertEqualObjects(copyButton.title, @"✓ Copied");
-	XCTAssertTrue([preview.string containsString:@"−\tPreviously shared"]);
-	XCTAssertEqualObjects([versions valueForKey:@"versionText"], @"# My draft\nThis is the original text.");
+	XCTAssertEqualObjects(preview.string, @"# My draft\nThis is the original text.");
+	[compare performClick:nil];
+	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+	XCTAssertTrue([preview.string containsString:@"−\tCurrent note"]);
+	XCTAssertTrue([preview.string containsString:@"+\tPreviously shared"]);
 	[table selectRowIndexes:[NSIndexSet indexSetWithIndex:3] byExtendingSelection:NO];
+	XCTAssertFalse(compare.enabled);
 	XCTAssertEqualObjects(copyButton.title, @"Copy Version");
 	XCTAssertEqualObjects(preview.string, @"");
 	XCTAssertFalse(restore.enabled);
@@ -2284,9 +2429,8 @@ static NSString* TestKey(void)
 	MBVersionsController* versions = [main valueForKey:@"versions"];
 	NSString* old = @"Title\nOld\nEnd";
 	[self.client reply:@{ @"items": @[[self serverNote:@1 ciphertext:[MBNote encryptText:old withKey:TestKey()]]] }];
-	NSPopUpButton* compare = [versions valueForKey:@"comparison"];
-	[compare selectItemAtIndex:1];
-	[compare sendAction:compare.action to:compare.target];
+	NSButton* compare = [versions valueForKey:@"comparison"];
+	[compare performClick:nil];
 	NSTextView* preview = [versions valueForKey:@"preview"];
 	XCTAssertEqualObjects(preview.string, @"\tTitle\n−\tNew\n+\tOld\n\tEnd\n");
 	NSButton* restore = [versions valueForKey:@"restoreButton"];
@@ -2335,6 +2479,7 @@ static NSString* TestKey(void)
 	[self.client reply:@{ @"items": @[] }];
 	XCTAssertTrue(retry.hidden);
 	XCTAssertEqualObjects(message.stringValue, @"No saved versions yet.");
+	XCTAssertFalse([[versions valueForKey:@"comparison"] isEnabled]);
 	XCTAssertFalse([[versions valueForKey:@"versionCopyButton"] isEnabled]);
 	NSString* original = [MBNote encryptText:@"Originally private" withKey:TestKey()];
 	XCTAssertEqualObjects([self.sync textForVersion:[self sharedNote:@1 text:original]], @"Originally private");
@@ -2954,7 +3099,7 @@ static NSString* TestKey(void)
 	XCTAssertTrue(self.client.savedCredentials);
 	XCTAssertEqualObjects(self.client.secretKey, TestKey());
 	XCTAssertEqualObjects(self.store.username, @"test");
-	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=0");
 	[self returnNotebooks];
 	[self.client reply:@{ @"items": @[] }];
 	XCTAssertTrue(self.sync.ready);
@@ -3013,7 +3158,7 @@ static NSString* TestKey(void)
 	[self waitForExpectationsWithTimeout:3 handler:nil];
 	self.sync = main.sync;
 	self.client = [app valueForKey:@"client"];
-	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks");
+	XCTAssertEqualObjects(self.client.path, @"/notes/notebooks?since_time=0");
 	[self returnNotebooks];
 	[self.client reply:@{ @"items": @[] }];
 	XCTAssertTrue(self.sync.ready);

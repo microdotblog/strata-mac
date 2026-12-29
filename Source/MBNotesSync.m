@@ -7,6 +7,8 @@
 @property (strong) NSTimer* saveTimer;
 @property (copy) void (^pendingCompletion)(void);
 @property (assign) BOOL refreshAfterWrite;
+@property (strong) NSNumber* lastSyncTime;
+@property (strong) NSNumber* pendingSyncTime;
 @property (strong) NSArray* notebooks;
 @property (strong) NSArray* initialDownloadIDs;
 @property (strong) NSMutableArray* incoming;
@@ -45,12 +47,48 @@
 - (void) start
 {
 	[self.store.log record:@"Sync started"];
+	[self restoreCheckpoint];
 	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleSave:) name:MBNotesEdited object:self.store];
 	__weak typeof(self) weak_self = self;
 	self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:120 repeats:YES block:^(NSTimer* timer) {
 		[weak_self refreshAutomatically];
 	}];
 	[self refreshAutomatically];
+}
+
+- (void) restoreCheckpoint
+{
+	// A new key must unlock real server notes before we allow uploads.
+	NSString* json = [MBNote decryptText:self.store.syncCheckpoint withKey:self.client.secretKey];
+	if (!json) {
+		return;
+	}
+	NSDictionary* state = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+	if (![state isKindOfClass:NSDictionary.class] || ![self.client.username isEqual:state[@"username"]] ||
+		![state[@"time"] isKindOfClass:NSNumber.class] || [state[@"time"] longLongValue] <= 0 ||
+		![state[@"skipped"] isKindOfClass:NSArray.class]) {
+		return;
+	}
+	for (MBNote* note in self.store.notes) {
+		// An interrupted create needs a full comparison against the server ciphertext.
+		if (note.pendingCreate) {
+			return;
+		}
+	}
+	self.unreadableIDs = [NSMutableSet setWithArray:state[@"skipped"]];
+	self.warning = state[@"warning"];
+	self.lastSyncTime = state[@"time"];
+}
+
+- (void) saveCheckpoint
+{
+	// Bind the checkpoint to this key without storing the key in the database.
+	NSMutableDictionary* state = [@{ @"username": self.client.username, @"time": self.lastSyncTime,
+		@"skipped": self.unreadableIDs.allObjects } mutableCopy];
+	state[@"warning"] = self.warning;
+	NSData* data = [NSJSONSerialization dataWithJSONObject:state options:0 error:NULL];
+	NSString* json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+	[self.store saveSyncCheckpoint:[MBNote encryptText:json withKey:self.client.secretKey]];
 }
 
 - (void) stop
@@ -360,6 +398,10 @@
 	else if (error) {
 		[self.store.log recordError:error operation:self.incoming ? @"Refreshing notes" : @"Sending changes"];
 	}
+	if (error && (!self.incoming || self.store.saveError)) {
+		self.lastSyncTime = nil;
+		[self.store saveSyncCheckpoint:nil];
+	}
 	self.incoming = nil;
 	self.incomingIDs = nil;
 	if (error) {
@@ -385,7 +427,7 @@
 	}
 	[self.store scanForExternalEdits];
 	[self.saveTimer invalidate];
-	[self beginRefresh];
+	[self beginRefresh:YES];
 }
 
 - (void) refreshAutomatically
@@ -393,10 +435,10 @@
 	if (!self.stopped && !self.store.folder.watching) {
 		[self.store scanForExternalEdits];
 	}
-	[self beginRefresh];
+	[self beginRefresh:NO];
 }
 
-- (void) beginRefresh
+- (void) beginRefresh:(BOOL)full
 {
 	if (self.stopped || ![self.client.username isEqual:self.store.username] || !self.client.secretKey.length) {
 		return;
@@ -407,15 +449,17 @@
 		return;
 	}
 	self.refreshAfterWrite = NO;
-	[self.store.log record:@"Refreshing notebooks and notes"];
+	// Only reuse a completed download for this account and secret key.
+	NSNumber* since = full ? nil : self.lastSyncTime;
+	[self.store.log record:since ? @"Checking for note changes" : @"Refreshing notebooks and notes"];
 	self.incoming = [NSMutableArray array];
 	self.busy = YES;
 	self.error = nil;
-	self.warning = nil;
 	if (self.stateChanged) {
 		self.stateChanged();
 	}
-	[self.client request:@"GET" path:@"/notes/notebooks" parameters:nil completion:^(NSDictionary* response, NSError* error) {
+	NSString* path = [NSString stringWithFormat:@"/notes/notebooks?since_time=%@", since ?: @0];
+	[self.client request:@"GET" path:path parameters:nil completion:^(NSDictionary* response, NSError* error) {
 		if (self.stopped) {
 			return;
 		}
@@ -432,6 +476,18 @@
 			}
 		}
 		self.notebooks = items;
+		NSDictionary* metadata = response[@"_microblog"];
+		NSNumber* time = [metadata isKindOfClass:NSDictionary.class] ? metadata[@"sync_time"] : nil;
+		self.pendingSyncTime = [time isKindOfClass:NSNumber.class] && time.longLongValue > 0 ? time : nil;
+		if (since && self.pendingSyncTime.longLongValue >= since.longLongValue && [self applyChanges:metadata[@"changes"]]) {
+			return;
+		}
+		if (since) {
+			[self.store.log record:@"Downloading all notes to reconcile changes"];
+		}
+		self.lastSyncTime = nil;
+		[self.store saveSyncCheckpoint:nil];
+		self.warning = nil;
 		self.initialDownloadIDs = self.ready ? nil : [self.store initialDownloadIDsForNotebooks:items];
 		self.incomingIDs = [NSMutableSet set];
 		self.unreadableIDs = [NSMutableSet set];
@@ -440,6 +496,73 @@
 		self.decryptionFailures = 0;
 		[self fetchNotebook:0 offset:0];
 	}];
+}
+
+// A partial feed is safe to merge only if every unchanged ID is accounted for.
+// Otherwise use the paginated download, including its key and conflict checks.
+- (BOOL) applyChanges:(NSDictionary *)changes
+{
+	if (![changes isKindOfClass:NSDictionary.class] || ![self.lastSyncTime isEqual:changes[@"since_time"]]) {
+		return NO;
+	}
+	NSArray* ids = changes[@"ids"];
+	NSArray* items = changes[@"items"];
+	if (![ids isKindOfClass:NSArray.class] || ![items isKindOfClass:NSArray.class] || ![@(ids.count) isEqual:changes[@"total"]]) {
+		return NO;
+	}
+	NSMutableSet* unchanged = [NSMutableSet setWithArray:ids];
+	if (unchanged.count != ids.count) {
+		return NO;
+	}
+	NSSet* books = [NSSet setWithArray:[self.notebooks valueForKey:@"id"]];
+	NSMutableArray* updated = [NSMutableArray arrayWithCapacity:items.count];
+	for (NSDictionary* item in items) {
+		NSDictionary* metadata = [item isKindOfClass:NSDictionary.class] ? item[@"_microblog"] : nil;
+		NSNumber* book = [metadata isKindOfClass:NSDictionary.class] ? metadata[@"notebook_id"] : nil;
+		if (!book || ![books containsObject:book]) {
+			return NO;
+		}
+		MBNote* note = [MBNote noteWithDictionary:item notebookID:book secretKey:self.client.secretKey];
+		if (!note || ![unchanged containsObject:note.noteID]) {
+			return NO;
+		}
+		[unchanged removeObject:note.noteID];
+		[updated addObject:note];
+	}
+	NSMutableSet* known = [self.unreadableIDs mutableCopy];
+	for (MBNote* note in self.store.notes) {
+		if (note.noteID) {
+			if ([unchanged containsObject:note.noteID] && ![books containsObject:note.notebookID]) {
+				return NO;
+			}
+			[known addObject:note.noteID];
+		}
+	}
+	if (![unchanged isSubsetOfSet:known] || ![self.unreadableIDs isSubsetOfSet:unchanged]) {
+		return NO;
+	}
+	if (items.count || known.count != ids.count || ![self.store.notebooks isEqual:self.notebooks] || self.store.saveError) {
+		if (![self.store mergeNotes:updated notebooks:self.notebooks preservingNoteIDs:unchanged]) {
+			[self finishWithError:self.store.saveError ?: [MBClient errorWithMessage:@"Could not save your notes."]];
+			return YES;
+		}
+	}
+	[self.store.log record:[NSString stringWithFormat:@"Checked for changes, downloaded %lu notes", (unsigned long)items.count]];
+	[self finishRefresh];
+	return YES;
+}
+
+- (void) finishRefresh
+{
+	self.lastSyncTime = self.pendingSyncTime;
+	if (self.lastSyncTime) {
+		[self saveCheckpoint];
+	}
+	self.rejectedNotes = [NSMutableSet set];
+	self.ready = YES;
+	self.incoming = nil;
+	self.incomingIDs = nil;
+	[self sendNextNote];
 }
 
 - (void) fetchNotebook:(NSUInteger)index offset:(NSUInteger)offset
@@ -466,11 +589,7 @@
 		}
 		[self.store.log record:[NSString stringWithFormat:@"Refreshed %lu notebooks, %lu notes, %lu skipped",
 			(unsigned long)self.notebooks.count, (unsigned long)self.incoming.count, (unsigned long)skipped]];
-		self.rejectedNotes = [NSMutableSet set];
-		self.ready = YES;
-		self.incoming = nil;
-		self.incomingIDs = nil;
-		[self sendNextNote];
+		[self finishRefresh];
 		return;
 	}
 
@@ -707,7 +826,7 @@
 		if (![remote.serverDigest isEqual:note.serverDigest] || remote.isEncrypted != note.isEncrypted || remote.isShared != note.isShared) {
 			// Merge edits from another device before retrying the move.
 			self.busy = NO;
-			[self refreshAutomatically];
+			[self beginRefresh:YES];
 			return;
 		}
 		if (note.needsSync || note.isDeleted) {

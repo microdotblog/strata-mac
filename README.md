@@ -81,7 +81,7 @@ If the key unlocks some encrypted notes, Strata syncs the readable ones and repo
 
 ## Versions and sharing
 
-Right-click a synced note or use **Note → Versions…** to browse saved versions from Micro.blog. Select a version, then use **Compare with** to choose the current note or another saved version. Red lines (−) appear only in the comparison and green lines (+) appear only in the selected version. **Copy Version** copies the selected Markdown without those markings.
+Right-click a synced note or use **Note → Versions…** to browse saved versions from Micro.blog. Select a version, then check **Compare with current note** to see the differences. Red lines (−) appear only in the current note and green lines (+) appear only in the selected version. **Copy Version** copies the selected Markdown without those markings.
 
 **Restore Version…** asks before replacing the current text, including unsynced edits. The note keeps its notebook and sharing settings. If the note is shared, its existing link will show the restored text after sync.
 

@@ -13,7 +13,7 @@
 @property (strong) NSButton* retryButton;
 @property (strong) NSButton* versionCopyButton;
 @property (strong) NSButton* restoreButton;
-@property (strong) NSPopUpButton* comparison;
+@property (strong) NSButton* comparison;
 @property (copy) NSString* versionText;
 @end
 
@@ -47,17 +47,9 @@
 	title.font = [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold];
 	title.lineBreakMode = NSLineBreakByTruncatingTail;
 	[title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-	NSTextField* compareLabel = [NSTextField labelWithString:@"Compare with"];
-	compareLabel.textColor = NSColor.secondaryLabelColor;
-	[compareLabel setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
-	self.comparison = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-	[self.comparison addItemsWithTitles:@[@"None", @"Current Note"]];
-	self.comparison.target = self;
-	self.comparison.action = @selector(compareVersion:);
+	self.comparison = [NSButton checkboxWithTitle:@"Compare with current note" target:self action:@selector(compareVersion:)];
 	self.comparison.enabled = NO;
-	self.comparison.cell.lineBreakMode = NSLineBreakByTruncatingTail;
-	[self.comparison setAccessibilityLabel:compareLabel.stringValue];
-	self.comparison.toolTip = @"Removed lines (−) are in the comparison. Added lines (+) are in the selected version.";
+	self.comparison.toolTip = @"Red lines (−) appear only in the current note. Green lines (+) appear only in the selected version.";
 
 	self.table = [[NSTableView alloc] init];
 	self.table.style = NSTableViewStyleInset;
@@ -108,19 +100,16 @@
 	done.keyEquivalent = @"\r";
 
 	NSView* content = self.window.contentView;
-	for (NSView* view in @[ title, compareLabel, self.comparison, list, scroll, status, self.count, self.versionCopyButton, self.restoreButton, done ]) {
+	for (NSView* view in @[ title, self.comparison, list, scroll, status, self.count, self.versionCopyButton, self.restoreButton, done ]) {
 		[content addSubview:view];
 		view.translatesAutoresizingMaskIntoConstraints = NO;
 	}
 	[NSLayoutConstraint activateConstraints:@[
 		[title.topAnchor constraintEqualToAnchor:content.topAnchor constant:16],
 		[title.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-		[title.trailingAnchor constraintEqualToAnchor:compareLabel.leadingAnchor constant:-14],
-		[compareLabel.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
-		[compareLabel.trailingAnchor constraintEqualToAnchor:self.comparison.leadingAnchor constant:-6],
+		[title.trailingAnchor constraintLessThanOrEqualToAnchor:self.comparison.leadingAnchor constant:-14],
 		[self.comparison.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
 		[self.comparison.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-		[self.comparison.widthAnchor constraintEqualToConstant:200],
 		[list.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:14],
 		[list.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
 		[list.widthAnchor constraintEqualToConstant:168],
@@ -163,14 +152,6 @@
 			return;
 		}
 		controller.items = items;
-		[controller.comparison.menu addItem:NSMenuItem.separatorItem];
-		for (NSDictionary* item in items) {
-			NSDate* date = [MBNote dateFromString:item[@"date_published"]];
-			NSString* stamp = date ? [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterMediumStyle] : @"Unknown date";
-			// Distinct menu items even when two versions have identical timestamps.
-			[controller.comparison.menu addItemWithTitle:stamp action:NULL keyEquivalent:@""].representedObject = item;
-		}
-		controller.comparison.enabled = YES;
 		[controller.table reloadData];
 		if (controller.table.selectedRow == 0) {
 			[controller displayVersion];
@@ -231,19 +212,13 @@
 - (void) compareVersion:(id)sender
 {
 	NSString* text = self.versionText;
-	NSInteger index = self.comparison.indexOfSelectedItem;
-	NSString* base = nil;
-	if (index == 1) {
-		base = self.note.text;
-	}
-	else if (self.comparison.selectedItem.representedObject) {
-		base = [self.sync textForVersion:self.comparison.selectedItem.representedObject];
-	}
+	self.comparison.enabled = text != nil;
+	NSString* base = self.comparison.state == NSControlStateValueOn ? self.note.text : nil;
 	[self.preview.layoutManager removeTemporaryAttribute:NSBackgroundColorAttributeName forCharacterRange:NSMakeRange(0, self.preview.string.length)];
 	self.count.stringValue = [NSString stringWithFormat:@"%lu %@", (unsigned long)self.items.count, self.items.count == 1 ? @"version" : @"versions"];
-	if (!text || (index > 0 && !base)) {
+	if (!text) {
 		self.preview.string = @"";
-		self.message.stringValue = text ? @"Couldn’t decrypt the comparison version." : @"Couldn’t decrypt this version with your Notes key.";
+		self.message.stringValue = @"Couldn’t decrypt this version with your Notes key.";
 	}
 	else if (base && ![base isEqual:text]) {
 		[self showChangesFrom:base to:text];
@@ -259,7 +234,7 @@
 	[self.preview scrollRangeToVisible:NSMakeRange(0, 0)];
 	self.message.hidden = self.preview.string.length > 0;
 	self.versionCopyButton.enabled = text.length > 0;
-	self.restoreButton.enabled = text && (index == 0 || base) && ![text isEqual:self.note.text] && ![self.sync isNoteUnreadable:self.note];
+	self.restoreButton.enabled = text && ![text isEqual:self.note.text] && ![self.sync isNoteUnreadable:self.note];
 }
 
 - (void) showChangesFrom:(NSString *)before to:(NSString *)after

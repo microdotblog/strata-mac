@@ -80,6 +80,18 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	return [self.database editorSessionForUser:self.username];
 }
 
+- (NSString *) syncCheckpoint
+{
+	return [self.database syncCheckpointForUser:self.username];
+}
+
+- (void) saveSyncCheckpoint:(NSString *)checkpoint
+{
+	if (![self.database saveSyncCheckpoint:checkpoint username:self.username]) {
+		[self.log record:@"Could not cache the sync checkpoint"];
+	}
+}
+
 - (NSNumber *) defaultNotebookID
 {
 	return [self defaultNotebookIDForNotebooks:self.notebooks];
@@ -478,9 +490,9 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	return [self mergeNotes:remote notebooks:notebooks preservingNoteIDs:nil];
 }
 
-- (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks preservingNoteIDs:(NSSet *)unreadableIDs
+- (BOOL) mergeNotes:(NSArray *)remote notebooks:(NSArray *)notebooks preservingNoteIDs:(NSSet *)preservedIDs
 {
-	// Only a complete download can establish which remote notes were deleted.
+	// A full download or a complete ID list establishes which remote notes were deleted.
 	if (![self saveServerNotebooks:notebooks]) {
 		return NO;
 	}
@@ -556,14 +568,14 @@ NSNotificationName const MBNotesSaveFailed = @"StrataNotesSaveFailed";
 	// A remote delete can arrive before the file watcher reports a save.
 	// Resolve the whole directory once so simultaneous renames are respected.
 	for (MBNote* note in self.notes) {
-		if (note.noteID && !note.isDeleted && ![seen containsObject:note.noteID] && ![unreadableIDs containsObject:note.noteID]) {
+		if (note.noteID && !note.isDeleted && ![seen containsObject:note.noteID] && ![preservedIDs containsObject:note.noteID]) {
 			[self scanForExternalEdits];
 			break;
 		}
 	}
 	for (MBNote* note in self.notes) {
-		// A record we couldn't read is still present on the server.
-		if ([unreadableIDs containsObject:note.noteID]) {
+		// Unchanged and unreadable notes are both still present on the server.
+		if ([preservedIDs containsObject:note.noteID]) {
 			continue;
 		}
 		BOOL missingNotebook = note.notebookID && ![notebookIDs containsObject:note.notebookID];
