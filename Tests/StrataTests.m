@@ -34,6 +34,10 @@
 - (void) copySharedLinkToPasteboard:(NSPasteboard *)pasteboard;
 @end
 
+@interface MBNotesController (Testing) <NSMenuItemValidation>
+- (void) copySelectedNoteToPasteboard:(NSPasteboard *)pasteboard asHTML:(BOOL)html;
+@end
+
 @interface MBVersionsController (Testing)
 - (void) copyVersionToPasteboard:(NSPasteboard *)pasteboard;
 @end
@@ -1528,6 +1532,63 @@ static NSString* TestKey(void)
 	if (self.client.completion) {
 		[self returnNotebooks];
 		[self.client reply:@{ @"items": @[] }];
+	}
+}
+
+// The test host can run without a key window. Start at this window's first responder.
+- (NSResponder *) targetForItem:(NSMenuItem *)item inWindow:(NSWindow *)window
+{
+	for (NSResponder* target = window.firstResponder; target; target = target.nextResponder) {
+		if ([target respondsToSelector:item.action]) {
+			return target;
+		}
+	}
+	return nil;
+}
+
+- (void) testCopyFromFocusedNotesList
+{
+	MBNotesController* main = [[MBNotesController alloc] initWithStore:self.store];
+	NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+	@try {
+		[main showWindow:nil];
+		[main newNote:nil];
+		NSString* markdown = @"# Café\n\n**Tea** & [coffee](https://example.com)";
+		[self.store editNote:main.editor.note text:markdown];
+		[main newNote:nil];
+		[self.store editNote:main.editor.note text:@"Another note"];
+		[main.window makeFirstResponder:main.tableView];
+		[main.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+		NSMenu* edit = [NSApp.mainMenu itemWithTitle:@"Edit"].submenu;
+		NSMenuItem* copy = [edit itemWithTitle:@"Copy"];
+		NSMenuItem* html = [edit itemWithTitle:@"Copy HTML"];
+		XCTAssertEqual([edit indexOfItem:html], [edit indexOfItem:copy] + 1);
+		XCTAssertEqual([self targetForItem:copy inWindow:main.window], main);
+		XCTAssertEqual([self targetForItem:html inWindow:main.window], main);
+		XCTAssertTrue([main validateMenuItem:copy]);
+		XCTAssertTrue([main validateMenuItem:html]);
+		[main copySelectedNoteToPasteboard:board asHTML:NO];
+		XCTAssertEqualObjects([board stringForType:NSPasteboardTypeString], markdown);
+		[main copySelectedNoteToPasteboard:board asHTML:YES];
+		NSString* source = [board stringForType:NSPasteboardTypeString];
+		XCTAssertTrue([source containsString:@"<h1>Café</h1>"]);
+		XCTAssertTrue([source containsString:@"<strong>Tea</strong> &amp; <a href=\"https://example.com\">coffee</a>"]);
+		XCTAssertEqualObjects(main.editor.note.text, markdown);
+
+		[main.window makeFirstResponder:main.editor.textView];
+		main.editor.textView.selectedRange = NSMakeRange(2, 4);
+		XCTAssertEqual([self targetForItem:copy inWindow:main.window], main.editor.textView);
+		XCTAssertFalse([main validateMenuItem:html]);
+		[main.window makeFirstResponder:main.tableView];
+		[main.tableView deselectAll:nil];
+		XCTAssertFalse([main validateMenuItem:copy]);
+		XCTAssertFalse([main validateMenuItem:html]);
+		[main copySelectedNoteToPasteboard:board asHTML:NO];
+		XCTAssertEqualObjects([board stringForType:NSPasteboardTypeString], source);
+	}
+	@finally {
+		[board releaseGlobally];
+		[main close];
 	}
 }
 

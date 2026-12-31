@@ -7,14 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		007F00AA6FC7C071C1D4CC6F /* MMGenerator.m in Sources */ = {isa = PBXBuildFile; fileRef = BA3DA2DC0F314154D5041FF0 /* MMGenerator.m */; };
 		049D0A2E8393CED51B679173 /* FMResultSet.m in Sources */ = {isa = PBXBuildFile; fileRef = 877CB35EFCB69AE8C6A0DEB0 /* FMResultSet.m */; };
 		100316FAFE04F3F911346D25 /* MBSignIn.m in Sources */ = {isa = PBXBuildFile; fileRef = F917ED6AE5AD0C7D46E8F691 /* MBSignIn.m */; };
 		14A7FC527A725EE8D93212C2 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 4BEE10900778188077126315 /* libsqlite3.tbd */; };
 		16F80C7662E65EE476417772 /* MBNotesFolder.m in Sources */ = {isa = PBXBuildFile; fileRef = 9099DA55B32732482C932B91 /* MBNotesFolder.m */; };
 		1ACC825FB323D522A8335CF5 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B6B93B54B8CC6266868257A3 /* CoreMedia.framework */; };
+		2310925E6BD882EFF1620195 /* MMParser.m in Sources */ = {isa = PBXBuildFile; fileRef = B919878CD4F6E45A2CBC9C30 /* MMParser.m */; };
 		254F3FD1677D83E8C3E117AE /* MBVersionsController.m in Sources */ = {isa = PBXBuildFile; fileRef = 6B5361D5D66ECE0227DC0286 /* MBVersionsController.m */; };
 		29EE5EDA0649FE629193BF4B /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0677FF542796F094D1B52654 /* AVFoundation.framework */; };
 		378ADA4387A22C2A6529BA91 /* FMDatabasePool.m in Sources */ = {isa = PBXBuildFile; fileRef = C85388F54FCD6A3D70C3781B /* FMDatabasePool.m */; };
+		3AA49CD904DC21E20D3E619D /* MMMarkdown.m in Sources */ = {isa = PBXBuildFile; fileRef = 64F6D7A270F6DC69F59AF0CD /* MMMarkdown.m */; };
 		3AC1F78657E113896B754FFF /* MBNotesTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */; };
 		3BEDCC6453D96A97F563FC55 /* MBSettingsController.m in Sources */ = {isa = PBXBuildFile; fileRef = 920A5E422BE44153C36FAC66 /* MBSettingsController.m */; };
 		3EBCACC4FD1EE1B07AAD3CD4 /* MBNote.m in Sources */ = {isa = PBXBuildFile; fileRef = 7A53AE91EC2D20DC35973101 /* MBNote.m */; };
@@ -24,6 +27,7 @@
 		4F32397F644245AF7773877B /* Sparkle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = D82A6D16B767545AF9EFF2DE /* Sparkle-LICENSE.txt */; };
 		5471132660E5C2BFAD1A65EC /* MBFontPickerController.m in Sources */ = {isa = PBXBuildFile; fileRef = E7705045812162B01EF436BE /* MBFontPickerController.m */; };
 		55CB61CC87890595F6315371 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 63F1211468B41C1E7922854B /* Cocoa.framework */; };
+		572B4AB22DB4BFB5F109162E /* MMScanner.m in Sources */ = {isa = PBXBuildFile; fileRef = C9B9EB25A70552DB0C157297 /* MMScanner.m */; };
 		5B29CDDAD9F8726E77720FB6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 69A42527480270430FD8B9FC /* Assets.xcassets */; };
 		5EE0A11F7162F8B4C7FB01B7 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 838B28CBF2405D6475BC7435 /* Security.framework */; };
 		650487C6AB5DAD04F0164A9B /* MBNoteImport.m in Sources */ = {isa = PBXBuildFile; fileRef = 4A84ECDA5AA44EC521192284 /* MBNoteImport.m */; };
@@ -31,13 +35,17 @@
 		6DBABE875546DAD458359754 /* CoreServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F12A8B6220000EAC0172E17C /* CoreServices.framework */; };
 		6E5A41BDE95D5AF4F10C86FC /* MBNotesSync.m in Sources */ = {isa = PBXBuildFile; fileRef = 26D8F2924F33A5AE43BFA6A6 /* MBNotesSync.m */; };
 		71D01F828D56216405D23C3E /* FMDatabaseQueue.m in Sources */ = {isa = PBXBuildFile; fileRef = 3AC25AAFCA476C7C5805BD7D /* FMDatabaseQueue.m */; };
+		77C39F6B2AA8B96DB5D3C948 /* MMHTMLParser.m in Sources */ = {isa = PBXBuildFile; fileRef = 13DD8E6565C3066B40DE9A79 /* MMHTMLParser.m */; };
 		837F5056EAC64932B8B51A4F /* MBNoteCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54EED55994369A481B38EBCD /* MBNoteCrypto.swift */; };
 		85AC7DCDA49CFE74D5F6C446 /* MBMarkdownPreview.m in Sources */ = {isa = PBXBuildFile; fileRef = 1F71B99B5542ABA5B2A298E0 /* MBMarkdownPreview.m */; };
+		9011D29CC6EF733D163D62B8 /* MMElement.m in Sources */ = {isa = PBXBuildFile; fileRef = D19F8F909F8A079DCD1CB221 /* MMElement.m */; };
 		94C651F5ABF6EB60D530B14D /* MBNotesDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 4EF47AA46E15A009E6E532E4 /* MBNotesDatabase.m */; };
 		9628F58699C1822620CB671E /* MBNoteCell.m in Sources */ = {isa = PBXBuildFile; fileRef = A59C6217C6B56D736AD83A43 /* MBNoteCell.m */; };
 		9D8B1786655AA0CD7823C775 /* MBEditorPreferences.m in Sources */ = {isa = PBXBuildFile; fileRef = 6DDA3B6DEFDC705E2AAD3E2F /* MBEditorPreferences.m */; };
 		A11795D138F2394CFFAD9549 /* MBNotesStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 7B77423D50AB206CB8EF73D1 /* MBNotesStore.m */; };
 		A12EC13BFF82CA53E0E23685 /* MBEditorController.m in Sources */ = {isa = PBXBuildFile; fileRef = 7FCA4625BB937639ABD4E14D /* MBEditorController.m */; };
+		A4BB9ED535CE30C5260ACF9E /* MMMarkdown-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5926624AB30377ED882D1C65 /* MMMarkdown-LICENSE.txt */; };
+		A61B9A95CD44E8A86B95B3BB /* MMSpanParser.m in Sources */ = {isa = PBXBuildFile; fileRef = 3C76BFAE53555ACB2A732F75 /* MMSpanParser.m */; };
 		A96C8A290D9A156EDCA7E1F1 /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3D5E119A58524200B4C5BAEC /* UniformTypeIdentifiers.framework */; };
 		ADB10A675312ED04DE83FA2E /* MBNotesController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5C82D7A06DD076519FC122FC /* MBNotesController.m */; };
 		B8F8D170266291DEC6F7128B /* MBMarkdownTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = C8869551AB8421ECE7D2EA27 /* MBMarkdownTextView.m */; };
@@ -53,6 +61,7 @@
 		F5112D695037018ED5E23114 /* AuthenticationServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CFC8ADAEC5E4E7515B671A92 /* AuthenticationServices.framework */; };
 		F68CA55CF7BF92E799637AB4 /* MBClient.m in Sources */ = {isa = PBXBuildFile; fileRef = C7C41F7BE6EC5A502E61BF7E /* MBClient.m */; };
 		FA27470F2F326282EDDA0F65 /* FMDatabaseAdditions.m in Sources */ = {isa = PBXBuildFile; fileRef = BA01318279E53FEC4C78D96C /* FMDatabaseAdditions.m */; };
+		FCEF7C177BF4FC9E669072D9 /* MMDocument.m in Sources */ = {isa = PBXBuildFile; fileRef = 72D0CC6615FDEF45832A12E5 /* MMDocument.m */; };
 		FD7F43C965F2EC40CC21969E /* MBSyncLog.m in Sources */ = {isa = PBXBuildFile; fileRef = E01B5A14BB8D720E15F1BD1A /* MBSyncLog.m */; };
 /* End PBXBuildFile section */
 
@@ -72,25 +81,33 @@
 		07BA5897B47AF2C384BA96C8 /* CloudKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CloudKit.framework; path = System/Library/Frameworks/CloudKit.framework; sourceTree = SDKROOT; };
 		094A5816F7DDC8109B3FF51D /* MBNoteExport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNoteExport.m; sourceTree = "<group>"; };
 		10A35AFD5D890088E82947B0 /* MBLogsController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBLogsController.m; sourceTree = "<group>"; };
+		13DD8E6565C3066B40DE9A79 /* MMHTMLParser.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMHTMLParser.m; sourceTree = "<group>"; };
 		14D50F6B89FEAE46A9BDB768 /* MBAppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBAppDelegate.h; sourceTree = "<group>"; };
 		17BAA5AFE0E3723D60909C37 /* MBLogsController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBLogsController.h; sourceTree = "<group>"; };
+		1F01B2463A1E0E3486A2BC11 /* MMElement.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMElement.h; sourceTree = "<group>"; };
 		1F71B99B5542ABA5B2A298E0 /* MBMarkdownPreview.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBMarkdownPreview.m; sourceTree = "<group>"; };
 		22659234D741BD63B43A2026 /* FMDatabaseAdditions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabaseAdditions.h; sourceTree = "<group>"; };
 		231697539C1EC08695C484D8 /* NSMenuItem+RSCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "NSMenuItem+RSCore.h"; sourceTree = "<group>"; };
 		23EAECBB3453CDE88046328B /* FMDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabase.m; sourceTree = "<group>"; };
+		2574F1D13C47D10EF6C083D0 /* MMHTMLParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMHTMLParser.h; sourceTree = "<group>"; };
 		26D8F2924F33A5AE43BFA6A6 /* MBNotesSync.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesSync.m; sourceTree = "<group>"; };
 		3AC25AAFCA476C7C5805BD7D /* FMDatabaseQueue.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabaseQueue.m; sourceTree = "<group>"; };
 		3B640A05A5EBF79396BFB913 /* StrataTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = StrataTests.m; sourceTree = "<group>"; };
+		3C76BFAE53555ACB2A732F75 /* MMSpanParser.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMSpanParser.m; sourceTree = "<group>"; };
 		3D5E119A58524200B4C5BAEC /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
+		4109D1D0E9BE669C9DB826E3 /* MMDocument_Private.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMDocument_Private.h; sourceTree = "<group>"; };
 		4A84ECDA5AA44EC521192284 /* MBNoteImport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNoteImport.m; sourceTree = "<group>"; };
 		4BEE10900778188077126315 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		4CB61E40BD4E08497EE02C40 /* MMParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMParser.h; sourceTree = "<group>"; };
 		4EF47AA46E15A009E6E532E4 /* MBNotesDatabase.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesDatabase.m; sourceTree = "<group>"; };
 		54EED55994369A481B38EBCD /* MBNoteCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MBNoteCrypto.swift; sourceTree = "<group>"; };
+		5926624AB30377ED882D1C65 /* MMMarkdown-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "MMMarkdown-LICENSE.txt"; sourceTree = "<group>"; };
 		5C82D7A06DD076519FC122FC /* MBNotesController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesController.m; sourceTree = "<group>"; };
 		61E16BF224410D8658116CA4 /* MBNotesStore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesStore.h; sourceTree = "<group>"; };
 		6268C194FD800E835F045773 /* MBNotesTextView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesTextView.h; sourceTree = "<group>"; };
 		638403F03F5F8EDE43CDC99D /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		63F1211468B41C1E7922854B /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = System/Library/Frameworks/Cocoa.framework; sourceTree = SDKROOT; };
+		64F6D7A270F6DC69F59AF0CD /* MMMarkdown.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMMarkdown.m; sourceTree = "<group>"; };
 		67E246A45F790C9D2C571608 /* MBNote.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNote.h; sourceTree = "<group>"; };
 		68EEBE3E33B83E77E386A230 /* MBAudioNoteController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBAudioNoteController.m; sourceTree = "<group>"; };
 		694FD1199E45796BE4261773 /* NSMenuItem+RSCore.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "NSMenuItem+RSCore.m"; sourceTree = "<group>"; };
@@ -99,6 +116,7 @@
 		6DCC844C4C9D6EA8F682BF95 /* MBNotesController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesController.h; sourceTree = "<group>"; };
 		6DDA3B6DEFDC705E2AAD3E2F /* MBEditorPreferences.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBEditorPreferences.m; sourceTree = "<group>"; };
 		6E8F17BD45DA810350296877 /* MBNotesSync.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesSync.h; sourceTree = "<group>"; };
+		72D0CC6615FDEF45832A12E5 /* MMDocument.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMDocument.m; sourceTree = "<group>"; };
 		74B0013C5FB506F5F5BD17F3 /* MBSettingsController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBSettingsController.h; sourceTree = "<group>"; };
 		756A68841750E6800C0CA35D /* MBNotesKeyPanel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesKeyPanel.h; sourceTree = "<group>"; };
 		7A53AE91EC2D20DC35973101 /* MBNote.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNote.m; sourceTree = "<group>"; };
@@ -122,22 +140,30 @@
 		9F246F75EB24A6561E0FADF1 /* RFHighlightingTextStorage.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RFHighlightingTextStorage.m; sourceTree = "<group>"; };
 		A407A4C47BD1E737A2C01377 /* MBAppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBAppDelegate.m; sourceTree = "<group>"; };
 		A59C6217C6B56D736AD83A43 /* MBNoteCell.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNoteCell.m; sourceTree = "<group>"; };
+		A65A92BB7F06EB9D62EA357B /* MMDocument.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMDocument.h; sourceTree = "<group>"; };
 		A787229D44C4506117AC8DE3 /* MBNoteCell.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNoteCell.h; sourceTree = "<group>"; };
 		ACBBF42396BE0A9539AE8D00 /* MBNoteExport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNoteExport.h; sourceTree = "<group>"; };
 		AD7B18AB4B61B430B64642EE /* MBMarkdownTextView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBMarkdownTextView.h; sourceTree = "<group>"; };
 		AF7C11F2194225761C310A14 /* MBNotebook.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotebook.m; sourceTree = "<group>"; };
 		B6B93B54B8CC6266868257A3 /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
+		B919878CD4F6E45A2CBC9C30 /* MMParser.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMParser.m; sourceTree = "<group>"; };
 		BA01318279E53FEC4C78D96C /* FMDatabaseAdditions.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabaseAdditions.m; sourceTree = "<group>"; };
+		BA3DA2DC0F314154D5041FF0 /* MMGenerator.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMGenerator.m; sourceTree = "<group>"; };
+		BC101C26FAC29357BB2A48C5 /* MMMarkdown.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMMarkdown.h; sourceTree = "<group>"; };
 		BC746B2F47439000F380B003 /* RFHighlightingTextStorage.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RFHighlightingTextStorage.h; sourceTree = "<group>"; };
+		C31243719520A24005055C2F /* MMGenerator.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMGenerator.h; sourceTree = "<group>"; };
 		C7C2CC8BAF0BB87463010B2D /* MBNotesDatabase.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotesDatabase.h; sourceTree = "<group>"; };
 		C7C41F7BE6EC5A502E61BF7E /* MBClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBClient.m; sourceTree = "<group>"; };
 		C81EB5291BB5B0DF2801D764 /* MBSignIn.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBSignIn.h; sourceTree = "<group>"; };
 		C85388F54FCD6A3D70C3781B /* FMDatabasePool.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FMDatabasePool.m; sourceTree = "<group>"; };
 		C8869551AB8421ECE7D2EA27 /* MBMarkdownTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBMarkdownTextView.m; sourceTree = "<group>"; };
+		C9B9EB25A70552DB0C157297 /* MMScanner.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMScanner.m; sourceTree = "<group>"; };
 		CFC8ADAEC5E4E7515B671A92 /* AuthenticationServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AuthenticationServices.framework; path = System/Library/Frameworks/AuthenticationServices.framework; sourceTree = SDKROOT; };
+		D19F8F909F8A079DCD1CB221 /* MMElement.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MMElement.m; sourceTree = "<group>"; };
 		D24B8897A0AB34310ED7A8E9 /* MBNotebook.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBNotebook.h; sourceTree = "<group>"; };
 		D47617B65010295F7D9C39B5 /* FMDatabasePool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FMDatabasePool.h; sourceTree = "<group>"; };
 		D59744D7FA2FFDB36BB2FB79 /* MBClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBClient.h; sourceTree = "<group>"; };
+		D59CDEE545EAD317308FD937 /* MMSpanParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMSpanParser.h; sourceTree = "<group>"; };
 		D82A6D16B767545AF9EFF2DE /* Sparkle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Sparkle-LICENSE.txt"; sourceTree = "<group>"; };
 		E01B5A14BB8D720E15F1BD1A /* MBSyncLog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBSyncLog.m; sourceTree = "<group>"; };
 		E49EB57AF2A1E1C1CB155CEF /* MBNotesTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBNotesTextView.m; sourceTree = "<group>"; };
@@ -145,6 +171,7 @@
 		E7705045812162B01EF436BE /* MBFontPickerController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBFontPickerController.m; sourceTree = "<group>"; };
 		EC3A5A90BF9ACE5ED7A72FE7 /* StrataTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StrataTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F09D785FB09353CC46ADA87B /* MBEditorController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBEditorController.h; sourceTree = "<group>"; };
+		F0ADF6343C15B964CD454691 /* MMScanner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MMScanner.h; sourceTree = "<group>"; };
 		F12A8B6220000EAC0172E17C /* CoreServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreServices.framework; path = System/Library/Frameworks/CoreServices.framework; sourceTree = SDKROOT; };
 		F917ED6AE5AD0C7D46E8F691 /* MBSignIn.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MBSignIn.m; sourceTree = "<group>"; };
 		FD643E756BF4875635B09500 /* MBFontPickerController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MBFontPickerController.h; sourceTree = "<group>"; };
@@ -183,6 +210,7 @@
 			isa = PBXGroup;
 			children = (
 				4B0C519D81EB3F0A1E27ABDB /* FMDB */,
+				E8A17941A7C2888146CAE359 /* MMMarkdown */,
 				820FF98C481CB76349F97222 /* RSCore */,
 			);
 			path = Vendor;
@@ -267,6 +295,31 @@
 				B448A3A9F3860829D595B634 /* Sparkle */,
 			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		E8A17941A7C2888146CAE359 /* MMMarkdown */ = {
+			isa = PBXGroup;
+			children = (
+				4109D1D0E9BE669C9DB826E3 /* MMDocument_Private.h */,
+				A65A92BB7F06EB9D62EA357B /* MMDocument.h */,
+				72D0CC6615FDEF45832A12E5 /* MMDocument.m */,
+				1F01B2463A1E0E3486A2BC11 /* MMElement.h */,
+				D19F8F909F8A079DCD1CB221 /* MMElement.m */,
+				C31243719520A24005055C2F /* MMGenerator.h */,
+				BA3DA2DC0F314154D5041FF0 /* MMGenerator.m */,
+				2574F1D13C47D10EF6C083D0 /* MMHTMLParser.h */,
+				13DD8E6565C3066B40DE9A79 /* MMHTMLParser.m */,
+				5926624AB30377ED882D1C65 /* MMMarkdown-LICENSE.txt */,
+				BC101C26FAC29357BB2A48C5 /* MMMarkdown.h */,
+				64F6D7A270F6DC69F59AF0CD /* MMMarkdown.m */,
+				4CB61E40BD4E08497EE02C40 /* MMParser.h */,
+				B919878CD4F6E45A2CBC9C30 /* MMParser.m */,
+				F0ADF6343C15B964CD454691 /* MMScanner.h */,
+				C9B9EB25A70552DB0C157297 /* MMScanner.m */,
+				D59CDEE545EAD317308FD937 /* MMSpanParser.h */,
+				3C76BFAE53555ACB2A732F75 /* MMSpanParser.m */,
+			);
+			path = MMMarkdown;
 			sourceTree = "<group>";
 		};
 		EB36F4CCAA32503FAA9DCF0E /* Source */ = {
@@ -418,6 +471,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5B29CDDAD9F8726E77720FB6 /* Assets.xcassets in Resources */,
+				A4BB9ED535CE30C5260ACF9E /* MMMarkdown-LICENSE.txt in Resources */,
 				4F32397F644245AF7773877B /* Sparkle-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -468,6 +522,14 @@
 				100316FAFE04F3F911346D25 /* MBSignIn.m in Sources */,
 				FD7F43C965F2EC40CC21969E /* MBSyncLog.m in Sources */,
 				254F3FD1677D83E8C3E117AE /* MBVersionsController.m in Sources */,
+				FCEF7C177BF4FC9E669072D9 /* MMDocument.m in Sources */,
+				9011D29CC6EF733D163D62B8 /* MMElement.m in Sources */,
+				007F00AA6FC7C071C1D4CC6F /* MMGenerator.m in Sources */,
+				77C39F6B2AA8B96DB5D3C948 /* MMHTMLParser.m in Sources */,
+				3AA49CD904DC21E20D3E619D /* MMMarkdown.m in Sources */,
+				2310925E6BD882EFF1620195 /* MMParser.m in Sources */,
+				572B4AB22DB4BFB5F109162E /* MMScanner.m in Sources */,
+				A61B9A95CD44E8A86B95B3BB /* MMSpanParser.m in Sources */,
 				42868A4BB395DC6B2AC578E9 /* NSMenuItem+RSCore.m in Sources */,
 				EC4C2C5F6D4903AD4D57FF4E /* RFHighlightingTextStorage.m in Sources */,
 				69C67C36C220FDFB98909DBA /* main.m in Sources */,
@@ -600,6 +662,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/Vendor/FMDB",
+					"$(SRCROOT)/Vendor/MMMarkdown",
 					"$(SRCROOT)/Vendor/RSCore",
 					"$(SRCROOT)/Source",
 				);
@@ -691,6 +754,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/Vendor/FMDB",
+					"$(SRCROOT)/Vendor/MMMarkdown",
 					"$(SRCROOT)/Vendor/RSCore",
 					"$(SRCROOT)/Source",
 				);

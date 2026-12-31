@@ -22,6 +22,7 @@
 - (void) showSettings:(id)sender;
 - (void) selectNotebookID:(NSNumber *)notebookID;
 - (void) openRow:(id)sender;
+- (void) copyHTML:(id)sender;
 - (void) deleteNote:(id)sender;
 - (void) duplicateNote:(NSMenuItem *)sender;
 - (void) updateStatus;

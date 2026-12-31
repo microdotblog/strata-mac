@@ -4,6 +4,7 @@
 #import "MBNoteCell.h"
 #import "MBSettingsController.h"
 #import "MBVersionsController.h"
+#import "MMMarkdown.h"
 #import "NSMenuItem+RSCore.h"
 
 @interface MBNotesTableView : NSTableView
@@ -598,6 +599,45 @@ static NSComparisonResult CompareNotes(MBNote* a, MBNote* b)
 	}
 }
 
+- (MBNote *) focusedListNote
+{
+	NSInteger row = self.tableView.selectedRow;
+	if (self.activeNoteWindow != self.window || self.window.firstResponder != self.tableView || self.window.attachedSheet ||
+		row < 0 || row >= self.currentNotes.count) {
+		return nil;
+	}
+	MBNote* note = self.currentNotes[row];
+	return note.isDeleted ? nil : note;
+}
+
+- (void) copySelectedNoteToPasteboard:(NSPasteboard *)pasteboard asHTML:(BOOL)html
+{
+	NSString* text = self.focusedListNote.text;
+	if (!text) {
+		return;
+	}
+	if (html) {
+		MMMarkdownExtensions extensions = MMMarkdownExtensionsFencedCodeBlocks | MMMarkdownExtensionsTables | MMMarkdownExtensionsStrikethroughs;
+		text = [MMMarkdown HTMLStringWithMarkdown:text extensions:extensions error:NULL];
+		if (!text) {
+			NSBeep();
+			return;
+		}
+	}
+	[pasteboard clearContents];
+	[pasteboard setString:text forType:NSPasteboardTypeString];
+}
+
+- (void) copy:(id)sender
+{
+	[self copySelectedNoteToPasteboard:NSPasteboard.generalPasteboard asHTML:NO];
+}
+
+- (void) copyHTML:(id)sender
+{
+	[self copySelectedNoteToPasteboard:NSPasteboard.generalPasteboard asHTML:YES];
+}
+
 - (void) updateMoveMenu:(NSMenu *)menu
 {
 	NSMenu* destinations = [menu itemWithTitle:@"Move to Notebook"].submenu;
@@ -663,6 +703,9 @@ static NSComparisonResult CompareNotes(MBNote* a, MBNote* b)
 
 - (BOOL) validateMenuItem:(NSMenuItem *)item
 {
+	if (item.action == @selector(copy:) || item.action == @selector(copyHTML:)) {
+		return self.focusedListNote != nil;
+	}
 	if (item.action == @selector(chooseNotebook:) || item.menu == self.notebookButton.menu) {
 		return !self.window.attachedSheet;
 	}

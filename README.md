@@ -2,7 +2,7 @@
 
 ![Strata for Mac showing a notebook of ideas, travel plans, and drafts beside an open Markdown note.](https://strata.micro.blog/uploads/2026/7cb773032c7c2d1d5d72455f.png)
 
-Open `Strata.xcodeproj`, choose the Strata scheme and run on macOS 14 or later. The project includes FMDB and uses Swift Package Manager to fetch Sparkle. If necessary, choose your Apple development team in Signing & Capabilities. The optional `project.yml` is the XcodeGen source for the project.
+Open `Strata.xcodeproj`, choose the Strata scheme and run on macOS 14 or later. The project includes FMDB and MMMarkdown and uses Swift Package Manager to fetch Sparkle. If necessary, choose your Apple development team in Signing & Capabilities. The optional `project.yml` is the XcodeGen source for the project.
 
 The app and its programmatic AppKit interface are Objective-C. The Markdown editor, highlighting, and RSCore menu helper come from Micro.blog for Mac. The small `MBNoteCrypto.swift` helper uses CryptoKit for compatibility with Micro.blog Notes.
 
@@ -25,6 +25,8 @@ Press ⌘N to create a note. Double-click a note in the sidebar or select it and
 When you reopen Strata, the main window returns to your last notebook, note, text selection, and scroll position. Strata remembers these separately for each account on this Mac.
 
 Right-click a note or use the **Note** menu to choose **Pin to Top** or **Unpin Note**. Pins stay on this Mac and appear first in notebooks and search results.
+
+With a note selected in the focused notes list, choose **Edit → Copy** (⌘C) to copy the entire note as Markdown or **Edit → Copy HTML** to copy its HTML source.
 
 Choose **File → Duplicate Note** (⌘D) or right-click a note and choose **Duplicate Note**. The copy opens in the same notebook with the same Markdown. It starts private and unpinned, with its own version history and no link to the original draft post.
 

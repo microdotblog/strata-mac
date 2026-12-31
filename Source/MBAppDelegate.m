@@ -204,6 +204,7 @@
 	[edit addItem:NSMenuItem.separatorItem];
 	[edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
 	[edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+	[edit addItemWithTitle:@"Copy HTML" action:@selector(copyHTML:) keyEquivalent:@""];
 	[edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
 	[edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
 	[edit addItem:NSMenuItem.separatorItem];
